@@ -1,0 +1,36 @@
+version: "1.0.0"
+industry: retail
+
+rules:
+
+  - id: RET001
+    name: Cancellation quantity consistency
+    description: Cancellation invoices should have negative quantities.
+    severity: medium
+    when:
+      - column: Invoice
+        operator: startswith
+        value: "C"
+    assert:
+      column: Quantity
+      operator: lt
+      value: 0
+    business_impact: >
+      Incorrect cancellation quantities may distort
+      net revenue and return calculations.
+
+  - id: RET002
+    name: Negative quantity invoice consistency
+    severity: medium
+    when:
+      - column: Quantity
+        operator: lt
+        value: 0
+    assert:
+      column: Invoice
+      operator: startswith
+      value: "C"
+    business_impact: >
+      Negative quantities outside cancellation invoices
+      may represent stock adjustments or other exceptions.
+      Review before classifying them as errors.

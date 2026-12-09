@@ -2,15 +2,15 @@
 :root {
     --navy: #122B49;
     --deep: #0B1D33;
-    --blue: #285784;
+    --blue: #0032C7;
     --white: #F8FAFC;
     --ice: #E6EDF5;
     --muted: #718096;
     --border: #DCE4ED;
-    --green: #087F5B;
-    --amber: #A66B13;
-    --red: #B42318;
-    --glass: rgba(255,255,255,.72);
+    --green: #006A61;
+    --amber: #B45309;
+    --red: #BA1A1A;
+    --glass: #FFFFFF;
     --shadow: 0 8px 32px rgba(18,43,73,.06);
     --sidebar: 244px;
 }
@@ -22,9 +22,7 @@ body {
     color: var(--navy);
     font-family: Inter, "Segoe UI", sans-serif;
     font-size: 14px;
-    background:
-        radial-gradient(ellipse at 90% 0%, #dce7f3, transparent 45%),
-        linear-gradient(135deg, #F8FAFC, #E6EDF5);
+    background: #FBF8FF;
     background-attachment: fixed;
     min-height: 100vh;
 }
