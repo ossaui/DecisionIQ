@@ -11,7 +11,13 @@ __pycache__/
 # Sensitive configuration
 .env
 .env.*
+!.env.example
 configs/clients/
+
+# Frontend & IDE
+node_modules/
+frontend/dist/
+.vscode/
 
 # Business data
 data/raw/

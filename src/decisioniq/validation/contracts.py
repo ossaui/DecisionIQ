@@ -59,6 +59,8 @@ class ColumnContract(BaseModel):
 
     allow_blank: bool = True
 
+    allow_numeric_strings: bool = True
+
     severity: Severity = "high"
 
     description: str = ""

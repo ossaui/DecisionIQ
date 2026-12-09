@@ -1,0 +1,71 @@
+version: "1.0.0"
+industry: manufacturing
+
+rules:
+
+  - id: MFG001
+    name: Process temperature consistency
+    description: Process temperature should not be below air temperature.
+    severity: medium
+    assert:
+      column: Process temperature [K]
+      operator: ge
+      other_column: Air temperature [K]
+    business_impact: >
+      Unexpected temperature relationships may indicate
+      measurement or data integration problems.
+
+  - id: MFG002
+    name: Tool wear failure consistency
+    description: Tool wear failure should correspond to machine failure.
+    severity: high
+    when:
+      - column: TWF
+        operator: eq
+        value: 1
+    assert:
+      column: Machine failure
+      operator: eq
+      value: 1
+    business_impact: >
+      Inconsistent failure labels may reduce predictive
+      maintenance model reliability.
+
+  - id: MFG003
+    name: Heat dissipation failure consistency
+    severity: high
+    when:
+      - column: HDF
+        operator: eq
+        value: 1
+    assert:
+      column: Machine failure
+      operator: eq
+      value: 1
+    business_impact: Inconsistent machine failure labels.
+
+  - id: MFG004
+    name: Power failure consistency
+    severity: high
+    when:
+      - column: PWF
+        operator: eq
+        value: 1
+    assert:
+      column: Machine failure
+      operator: eq
+      value: 1
+    business_impact: Inconsistent machine failure labels.
+
+  - id: MFG005
+    name: Overstrain failure consistency
+    severity: high
+    when:
+      - column: OSF
+        operator: eq
+        value: 1
+    assert:
+      column: Machine failure
+      operator: eq
+      value: 1
+    business_impact: Inconsistent machine failure labels.

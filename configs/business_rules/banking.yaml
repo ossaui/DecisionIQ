@@ -1,0 +1,49 @@
+version: "1.0.0"
+industry: banking
+
+rules:
+
+  - id: BNK001
+    name: No previous contact consistency
+    severity: high
+    when:
+      - column: previous
+        operator: eq
+        value: 0
+    assert:
+      column: pdays
+      operator: eq
+      value: -1
+    business_impact: >
+      Inconsistent contact history may affect
+      customer segmentation and campaign analysis.
+
+  - id: BNK002
+    name: Previous contact recency
+    severity: medium
+    when:
+      - column: previous
+        operator: gt
+        value: 0
+    assert:
+      column: pdays
+      operator: ge
+      value: 0
+    business_impact: >
+      Previous contact records without valid recency
+      require investigation.
+
+  - id: BNK003
+    name: Previous campaign outcome consistency
+    severity: medium
+    when:
+      - column: previous
+        operator: eq
+        value: 0
+    assert:
+      column: poutcome
+      operator: eq
+      value: unknown
+    business_impact: >
+      Incorrect historical outcomes may distort
+      campaign performance analysis.
