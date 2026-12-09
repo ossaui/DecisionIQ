@@ -75,9 +75,20 @@ class SchemaValidator:
 
         elif dtype in {"string", "category"}:
 
-            valid = values.map(
-                lambda x: isinstance(x, str)
-            ).to_numpy(dtype=bool)
+            if is_bool_dtype(values) or is_datetime64_any_dtype(values):
+                valid = np.zeros(len(values), dtype=bool)
+            elif getattr(definition, "allow_numeric_strings", True):
+                valid = values.map(
+                    lambda x: isinstance(x, str)
+                    or (
+                        isinstance(x, (int, np.integer))
+                        and not isinstance(x, (bool, np.bool_))
+                    )
+                ).to_numpy(dtype=bool)
+            else:
+                valid = values.map(
+                    lambda x: isinstance(x, str)
+                ).to_numpy(dtype=bool)
 
         elif dtype == "datetime":
 
