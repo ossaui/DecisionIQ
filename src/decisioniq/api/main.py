@@ -183,7 +183,7 @@ def create_app(
         description="Universal Data Intelligence & Decision Engineering Platform — From Untrusted Data to Trusted Decisions.",
     )
 
-    cors_origins = os.getenv("DECISIONIQ_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000").split(",")
+    cors_origins = os.getenv("DECISIONIQ_CORS_ORIGINS", "http://localhost:5175,http://127.0.0.1:5175,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000").split(",")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in cors_origins if o.strip()],

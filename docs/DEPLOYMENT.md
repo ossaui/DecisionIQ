@@ -15,7 +15,7 @@ cd DecisionIQ/frontend
 npm install
 npm run dev
 ```
-Open `http://127.0.0.1:5173`. (When `frontend/dist` is built via `npm run build`, FastAPI also serves the compiled SPA directly at `http://127.0.0.1:8000/`.)
+Open `http://127.0.0.1:5175`. (When `frontend/dist` is built via `npm run build`, FastAPI also serves the compiled SPA directly at `http://127.0.0.1:8000/`.)
 
 ## 2. Docker & Docker Compose (Single-Container Production Build)
 
