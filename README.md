@@ -26,29 +26,50 @@ DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive mod
 
 ---
 
-## Local Setup (Windows PowerShell)
+## Local Setup & Start Commands (Windows PowerShell)
 
-### 1. Backend (FastAPI)
+### 1. Clone & Install Dependencies
 
 ```powershell
+git clone https://github.com/ossaui/DecisionIQ.git
 cd DecisionIQ
-.\.venv\Scripts\python.exe -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+pip install -e .
+pip install fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx
 ```
 
+```powershell
+cd frontend
+npm install
+npm run build
+cd ..
+```
+
+### 2. Start the Application
+
+**Option A — Single-Server Mode (serves React UI + FastAPI API on port `8000`):**
+
+```powershell
+python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+- Application UI: `http://127.0.0.1:8000/`
 - Health check: `http://127.0.0.1:8000/api/v1/health`
 - OpenAPI Swagger UI: `http://127.0.0.1:8000/docs`
 
-### 2. Frontend (React + Vite)
+**Option B — Separate Dev Servers (Hot-Reload Frontend + Backend):**
 
-```powershell
-cd DecisionIQ\frontend
-npm install
-npm run dev
-```
+- Terminal 1 (Backend):
+  ```powershell
+  python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+  ```
+- Terminal 2 (Frontend):
+  ```powershell
+  cd frontend
+  npm run dev
+  ```
+  Open `http://127.0.0.1:5175/`.
 
-- Open `http://127.0.0.1:5173` (or build with `npm run build` so FastAPI serves the SPA directly at `http://127.0.0.1:8000/`).
-
-### 3. Docker Compose
+### 3. Docker Compose (Optional)
 
 ```powershell
 copy .env.example .env
@@ -75,7 +96,7 @@ Measured locally on Windows 11 (16 GB RAM, CPU-only):
 ## Testing
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests -v
+pytest tests -v
 ```
 
 Latest verified run: **202 passed, 0 failed**.
