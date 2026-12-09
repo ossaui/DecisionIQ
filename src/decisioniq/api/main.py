@@ -18,6 +18,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 from decisioniq.ai import AIAnalystEngine
 from decisioniq.business import BusinessIntelligenceEngine, DiagnosticEngine
 from decisioniq.consistency import DataConsistencyEngine
