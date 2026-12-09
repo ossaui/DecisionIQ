@@ -26,31 +26,50 @@ DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive mod
 
 ---
 
-## Local Setup (Windows PowerShell)
+## Local Setup & Start Commands (Windows PowerShell)
 
-### 1. Backend (FastAPI)
+### 1. Clone & Install Dependencies
 
 ```powershell
 git clone https://github.com/ossaui/DecisionIQ.git
 cd DecisionIQ
 pip install -e .
-python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+pip install fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx
 ```
-
-- Health check: `http://127.0.0.1:8000/api/v1/health`
-- OpenAPI Swagger UI: `http://127.0.0.1:8000/docs`
-
-### 2. Frontend (React + Vite)
 
 ```powershell
 cd frontend
 npm install
-npm run dev
+npm run build
+cd ..
 ```
 
-- Open `http://127.0.0.1:5173` (or build with `npm run build` so FastAPI serves the SPA directly at `http://127.0.0.1:8000/`).
+### 2. Start the Application
 
-### 3. Docker Compose
+**Option A — Single-Server Mode (serves React UI + FastAPI API on port `8000`):**
+
+```powershell
+python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+- Application UI: `http://127.0.0.1:8000/`
+- Health check: `http://127.0.0.1:8000/api/v1/health`
+- OpenAPI Swagger UI: `http://127.0.0.1:8000/docs`
+
+**Option B — Separate Dev Servers (Hot-Reload Frontend + Backend):**
+
+- Terminal 1 (Backend):
+  ```powershell
+  python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+  ```
+- Terminal 2 (Frontend):
+  ```powershell
+  cd frontend
+  npm run dev
+  ```
+  Open `http://127.0.0.1:5173/`.
+
+### 3. Docker Compose (Optional)
 
 ```powershell
 copy .env.example .env
