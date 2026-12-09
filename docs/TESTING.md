@@ -5,7 +5,7 @@
 Run all backend unit, regression, security, and FastAPI end-to-end tests:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests -v
+pytest tests -v
 ```
 
 ### Coverage Areas

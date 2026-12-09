@@ -31,8 +31,10 @@ DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive mod
 ### 1. Backend (FastAPI)
 
 ```powershell
-cd C:\Users\ambar\DecisionIQ
-.\.venv\Scripts\python.exe -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
+git clone https://github.com/ossaui/DecisionIQ.git
+cd DecisionIQ
+pip install -e .
+python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 - Health check: `http://127.0.0.1:8000/api/v1/health`
@@ -41,7 +43,7 @@ cd C:\Users\ambar\DecisionIQ
 ### 2. Frontend (React + Vite)
 
 ```powershell
-cd C:\Users\ambar\DecisionIQ\frontend
+cd frontend
 npm install
 npm run dev
 ```
@@ -75,7 +77,7 @@ Measured locally on Windows 11 (16 GB RAM, CPU-only):
 ## Testing
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests -v
+pytest tests -v
 ```
 
 Latest verified run: **202 passed, 0 failed**.
