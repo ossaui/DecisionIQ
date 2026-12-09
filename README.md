@@ -31,15 +31,10 @@ DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive mod
 ### 1. Clone & Install Dependencies
 
 ```powershell
-<<<<<<< HEAD
 git clone https://github.com/ossaui/DecisionIQ.git
 cd DecisionIQ
 pip install -e .
 pip install fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx
-=======
-cd DecisionIQ
-.\.venv\Scripts\python.exe -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
->>>>>>> origin/master
 ```
 
 ```powershell
@@ -63,7 +58,6 @@ python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
 
 **Option B — Separate Dev Servers (Hot-Reload Frontend + Backend):**
 
-<<<<<<< HEAD
 - Terminal 1 (Backend):
   ```powershell
   python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
@@ -74,13 +68,6 @@ python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
   npm run dev
   ```
   Open `http://127.0.0.1:5175/`.
-=======
-```powershell
-cd DecisionIQ\frontend
-npm install
-npm run dev
-```
->>>>>>> origin/master
 
 ### 3. Docker Compose (Optional)
 
