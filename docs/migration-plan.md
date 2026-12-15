@@ -1,6 +1,6 @@
 # DecisionIQ — Migration Plan
 
-**Status:** Plan only. No migration code has been written.
+**Status:** Phase 2 complete. Phase 3 not started.
 **Branch:** `migration/nextjs-connectors`.
 **Source branch:** `feat/decisioniq-platform` at `6ab15934`.
 **Related documents:** `docs/architecture-audit.md`, `docs/feature-parity-checklist.md`, `docs/connector-feasibility.md`.
@@ -13,7 +13,7 @@
 
 1. Move the React frontend to Next.js with TypeScript.
 2. Remove Apache ECharts from the repository.
-3. Add enterprise analytics connectors for Microsoft Power BI, Grafana, and Apache Superset.
+3. Add optional analytics connectors for Grafana OSS and Apache Superset. Power BI is out of scope.
 4. Keep the FastAPI backend and all working statistical and decision engines unchanged.
 
 ## 2. Non-Goals
@@ -35,24 +35,22 @@
 | No ECharts import may remain in `frontend/` or `dashboard/` at cutover. | The requirement is complete removal, not partial removal. |
 | Every migrated page must have a route and a smoke check. | The current app has no URL routing, so route parity is new work. |
 | The backend test suite must stay at 202 passing tests or better. | It is the only automated safety net today. |
-| Do not combine the framework move with a Tailwind or React major upgrade. | It makes failures hard to attribute. |
+| Do not combine the framework move with a Tailwind major upgrade. | It makes failures hard to attribute. React 19 is required by Next.js 16 and was upgraded as part of the framework move. The build and typecheck verify it. |
 
 ---
 
-## 4. Decisions Required Before Phase 1
+## 4. Decisions
 
-These decisions are not made by this plan. They need an owner and a date.
+| ID | Decision | Phase 2 choice | Status |
+|---|---|---|---|
+| D1 | Next.js rendering mode | **Static export** (`output: 'export'`). FastAPI serves `frontend-next/out` at `/`. No second runtime. | Closed |
+| D2 | Chart replacement library | **Recharts** for native charts. ECharts stays temporarily for the 14 existing charts. Full replacement is Phase 3. | Closed for Phase 2 |
+| D3 | Legacy dashboard fate | **Deferred to Phase 3.** `dashboard/` is unchanged and still embeds ECharts. | Open |
+| D4 | Authentication scope | **None in Phase 2.** Trusted local mode only. Add auth before any network exposure or connector. | Open |
+| D5 | Connector direction | **Grafana OSS and Apache Superset only.** Power BI is removed from scope. No integration in Phase 2. | Closed for scope |
+| D6 | Python dependency lock | **Open.** `pyproject.toml` still does not declare all runtime dependencies. | Open |
 
-| ID | Decision | Options | Recommendation | Why it matters |
-|---|---|---|---|---|
-| D1 | Next.js rendering mode | (a) Static export (`output: 'export'`) served by FastAPI. (b) Next.js Node server with `/api` proxy. (c) Hybrid. | **(a) Static export** for the first cutover. It preserves the current single-server deployment and avoids a second runtime. Revisit if server features are needed later. | Changes Docker, CI, and the FastAPI static mount. |
-| D2 | Chart replacement library | (a) Nivo. (b) Recharts + custom SVG for heatmap/network. (c) visx. (d) Chart.js + custom heatmap/network. | **Spike (a) and (b) for one week.** Nivo covers bar, line, scatter, heatmap, and network in one MIT-licensed family. Recharts is smaller for standard charts but needs custom work for heatmap and force graph. | Determines bundle size, API, and the chart rewrite effort. |
-| D3 | Legacy dashboard fate | (a) Rebuild with the new chart library. (b) Retire it and point users to the React app. (c) Keep it as an archived artifact outside the build. | **(b) Retire** if no user depends on it. It duplicates the React app and is generated from reports. Confirm with the owner. | "Completely remove ECharts" includes `dashboard/assets/echarts.min.js`. |
-| D4 | Authentication scope | (a) None, keep trusted local mode. (b) Add a minimal auth layer. (c) Full multi-tenant auth. | **(a) for the frontend migration; (b) before any connector is exposed beyond localhost.** | Connectors cannot enforce per-user access without identity. |
-| D5 | Connector direction | (a) Publish DecisionIQ data to the BI tool. (b) Embed BI dashboards in DecisionIQ. (c) Both. | **Decide per vendor.** See `docs/connector-feasibility.md`. | Changes the API, auth, and infrastructure work. |
-| D6 | Python dependency lock | (a) Keep ad hoc installs. (b) Add a lock file and declare all runtime deps in `pyproject.toml`. | **(b)** before connector work. | Reproducible builds and supply-chain review. |
-
-**Gate:** Do not start Phase 1 until D1 and D2 have an owner and a written decision.
+**Gate:** Phase 3 must not remove ECharts until the replacement charts pass the parity checklist. Connectors must not start until D4 and D5 are closed.
 
 ---
 
@@ -146,9 +144,24 @@ The exact folder names can change. The important part is one route per `NavPage`
 
 Add redirects from `/` to `/overview`. Keep the old page IDs in a compatibility map for the command palette and any saved state.
 
+### 5.4 Phase 2 implementation notes
+
+- The actual app is in `frontend-next/`.
+- `app/(workspace)/` holds the 24 routes and the shared shell.
+- `features/` holds the ported page modules.
+- `lib/api/client.ts` is the typed client. It covers all 48 endpoints.
+- `lib/navigation.ts` is the single route and navigation map.
+- `providers/workspace.tsx` is route-aware and reads `localStorage` after mount.
+- `components/charts/EChartBox.tsx` is the temporary ECharts wrapper. It imports ECharts inside an effect.
+- `components/charts/QualityBarChart.tsx` is the first Recharts chart.
+- `lib/connectors/` defines the analytical contract and the Grafana/Superset adapters. No network calls.
+- The old `frontend/` app remains for rollback.
+
 ---
 
 ## 6. Phase Plan
+
+> Phase 2 is complete. The checkboxes below are the original plan. See `docs/phase-2-report.md` for the actual results and the test log.
 
 ### Phase 0 — Baseline and freeze (complete)
 

@@ -1,8 +1,10 @@
 # DecisionIQ — Connector Feasibility
 
-**Scope:** Microsoft Power BI, Grafana, and Apache Superset.
-**Status:** Feasibility assessment only. No connector code exists in the repository.
-**Related documents:** `docs/architecture-audit.md`, `docs/migration-plan.md`, `docs/feature-parity-checklist.md`.
+**Scope (Phase 2 revision):** Grafana OSS and Apache Superset only. Microsoft Power BI is removed from the implementation scope.
+**Status:** Feasibility assessment only. No connector integration exists in the repository. Phase 2 added extension points in `frontend-next/lib/connectors/`.
+**Related documents:** `docs/architecture-audit.md`, `docs/migration-plan.md`, `docs/feature-parity-checklist.md`, `docs/phase-2-report.md`.
+
+> **Phase 2 scope change:** Power BI Service, Power BI Embedded, and Microsoft Entra ID for Power BI are out of scope. The Power BI analysis below is kept as historical reference. Do not use it as an implementation plan. The approved targets are Grafana OSS (AGPL-3.0) and Apache Superset (Apache-2.0). Both are optional. Neither may require a paid service.
 
 > The repository contains no connector package, no vendor SDK, no OAuth flow, and no outbound integration client. The only outbound HTTP call is the optional LLM polish in `src/decisioniq/ai/analyst.py`. Every conclusion below is about new work.
 
@@ -12,11 +14,11 @@
 
 | Vendor | License | Hosting | Main auth | Embedding requirement | Additional infrastructure | Indicative effort | Recommendation |
 |---|---|---|---|---|---|---|---|
-| Microsoft Power BI | Commercial | Microsoft cloud | Microsoft Entra ID (service principal or master user) | Capacity (A/EM/P/F SKU) for embedded analytics; Pro/PPU to publish | Azure tenant, app registration, capacity, workspace | 3–5 weeks | Later. Highest cost and lead time. |
+| Microsoft Power BI | Commercial | Microsoft cloud | Microsoft Entra ID (service principal or master user) | Capacity (A/EM/P/F SKU) for embedded analytics; Pro/PPU to publish | Azure tenant, app registration, capacity, workspace | 3–5 weeks | **Out of scope.** Removed in Phase 2. |
 | Grafana | AGPLv3 (core) | Self-hosted or Grafana Cloud | Service accounts; JWT or reverse proxy for iframe identity | `allow_embedding=true`; not available in Grafana Cloud for panel embedding | Grafana server, data source, reverse proxy | 2–3 weeks | Second. Good for operational metrics. |
 | Apache Superset | Apache 2.0 | Self-hosted | Service account + guest token | `EMBEDDED_SUPERSET` flag, allowed origins, guest token | Superset server, metadata DB, Redis (optional), SQL data source | 3–4 weeks | First. Lowest licensing friction. |
 
-**Main conclusion:** The connectors are feasible, but they are not a frontend feature. They need authentication, secrets management, a stable read model, network egress, and an operational owner. DecisionIQ has none of these today. Start with one vendor, not three.
+**Main conclusion:** The connectors are feasible, but they are not a frontend feature. They need authentication, secrets management, a stable read model, network egress, and an operational owner. DecisionIQ has none of these today. Start with one vendor, not two. Power BI is removed from the implementation scope.
 
 ---
 

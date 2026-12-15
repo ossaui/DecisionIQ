@@ -701,3 +701,54 @@ The migration is feasible without changing the backend engines, but it is not a 
 5. Treat connectors as a separate program with auth, secrets, licensing, and infrastructure work.
 
 No code was changed in this audit. The documents in this folder define the plan and the acceptance criteria.
+
+---
+
+## 15. Phase 2 update (2026-12-15)
+
+Phase 2 migrated the frontend to Next.js. The Python engines and the `/api/v1` contract are unchanged.
+
+### 15.1 Decisions taken
+
+| ID | Decision |
+|---|---|
+| D1 | **Static export.** `frontend-next` uses `output: 'export'`. FastAPI serves `frontend-next/out` at `/`, then falls back to `frontend/dist`. |
+| D2 | **Recharts** is the native chart library. ECharts stays temporarily for the 14 existing charts. Full removal is Phase 3. |
+| D3 | **Deferred.** The legacy `dashboard/` is unchanged and still embeds ECharts. |
+| D4 | **No auth in Phase 2.** The app remains a trusted local single-user tool. |
+| D5 | **Grafana OSS and Apache Superset only.** Power BI is removed from scope. No integration is implemented. |
+| D6 | **Open.** The Python dependency set is still not fully declared or locked. |
+
+### 15.2 New frontend
+
+- `frontend-next/` uses Next.js 16.5.1, the App Router, React 19.2, and strict TypeScript.
+- 24 routes exist under `app/(workspace)/`, one per `NavPage`.
+- `lib/navigation.ts` is the single route and navigation map.
+- `lib/api/client.ts` is the typed client. It covers all 48 endpoints, including the 3 the old client did not wrap.
+- `providers/workspace.tsx` is route-aware. It reads `localStorage` after mount to avoid hydration mismatch.
+- `components/charts/QualityBarChart.tsx` is the first Recharts chart.
+- `components/charts/EChartBox.tsx` is the temporary ECharts wrapper. It imports ECharts inside an effect.
+- `lib/connectors/` defines `AnalyticalContract` and optional Grafana/Superset adapters. No network calls.
+- The old `frontend/` app remains as a rollback path.
+
+### 15.3 What remains
+
+- ECharts is still in `frontend-next` and `dashboard/`.
+- The legacy dashboard decision (D3) is open.
+- Authentication (D4) is still missing.
+- The Python lock file (D6) is still missing.
+- No browser end-to-end suite exists. A route manifest test checks the 24 routes.
+- PostgreSQL was not added. The audit did not justify it for the current single-user mode.
+
+### 15.4 Updated baseline
+
+| Check | Result |
+|---|---|
+| Backend tests | 202 passed, 2 warnings in 12.47s |
+| Next.js production build | Passed. 27 static pages. |
+| Strict TypeScript | Passed. |
+| Route manifest test | 2 passed. 24 routes. |
+| Live API checks | Health, quality, decision simulation, PDF export, and AI query returned 200. |
+| Responsive check | 390 px viewport, no horizontal overflow. |
+
+See `docs/phase-2-report.md` for the full test log and limits.

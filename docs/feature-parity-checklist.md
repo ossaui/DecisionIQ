@@ -328,3 +328,47 @@ The current UI deliberately shows "not applicable" or "insufficient data" instea
 | Operational cutover | | | |
 
 **Parity is complete when:** every row is `Verified` or `Dropped` with written approval, the backend suite passes, the frontend build passes, and the manual side-by-side review is signed off.
+
+---
+
+## 11. Phase 2 verification (2026-12-15)
+
+Phase 2 ported the frontend to Next.js. The backend was not changed. The table below records what was actually checked.
+
+| Area | Phase 2 status | Evidence |
+|---|---|---|
+| B01–B53 backend engines | **Preserved** | Backend code unchanged. `pytest tests -q` -> 202 passed. |
+| A01–A48 API endpoints | **Preserved** | Paths and payloads unchanged. The new client wraps all 48. Live health, quality, decision, report, and AI calls returned 200. |
+| P01–P24 pages | **In progress** | All 24 route components exist and the build passes. Browser checks covered Overview, Datasets, Explorer, Relationships, and Decision Studio. |
+| S01–S25 shell | **In progress** | Shell, selectors, theme, onboarding, toasts, command palette, and context drawer are ported. Theme persistence, Ctrl+K, and the 390 px layout were checked. |
+| C01 quality bar | **Verified** | Recharts chart rendered on Overview with the active dataset. |
+| C02–C15 other charts | **In progress** | ECharts wrapper retained. Relationships rendered 2 canvases. Decision Studio rendered the tornado after simulation. |
+| C15 PNG export | **In progress** | The wrapper keeps the PNG button. It was not clicked in Phase 2. |
+| L01–L06 legacy dashboard | **Deferred** | `dashboard/` is unchanged. Decision D3 is open. |
+| O01–O14 operations | **In progress** | Static export, Dockerfile, CI, and CORS updated. Docker and CI were not run locally. |
+| SEC01–SEC11 existing controls | **Preserved** | Backend upload, SQL, and JSON-safety code unchanged. |
+| SEC12–SEC16 missing controls | **Open** | No auth, rate limit, security headers, non-root container user, or Python lock. |
+| H01–H10 honest states | **Preserved** | Page components were reused. Not every state was exercised in a browser. |
+
+### 11.1 Phase 2 test log
+
+| Check | Command | Result |
+|---|---|---|
+| Backend regression | `.venv/Scripts/python.exe -m pytest tests -q` | 202 passed, 2 warnings in 12.47s |
+| Next.js build | `cd frontend-next && npm run build` | Passed. 27 static pages. |
+| Strict TypeScript | `cd frontend-next && npm run typecheck` | Passed. |
+| Route manifest | `cd frontend-next && npm run test:routes` | 2 passed. 24 routes. |
+| Live report export | `POST /api/v1/datasets/{id}/reports/export` | 200, `application/pdf`, 39,711 bytes. |
+| Live AI query | `POST /api/v1/datasets/{id}/ai/query` | 200, deterministic answer, no LLM key. |
+| Responsive layout | 390 × 844 browser viewport | No horizontal overflow. |
+
+### 11.2 What is still required for full parity
+
+- Open all 24 routes in a browser and record the result.
+- Upload a CSV and an Excel file through the new UI.
+- Exercise contract save, transform apply, rollback, ML training, forecasting, and all report formats.
+- Compare the old and new UI side by side in light and dark themes.
+- Replace ECharts and verify every chart again.
+- Run Docker and CI.
+
+See `docs/phase-2-report.md` for the full report.
