@@ -17,11 +17,34 @@ pytest tests -v
 - `tests/test_platform_engines.py`: Semantic classifier, consistency & reversible transforms, advanced stats, feature intelligence, anomalies, temporal intelligence, BI KPIs, diagnostics, ML feasibility/training/forecasting/explainability, LP optimization, Monte Carlo simulation, trust gates, AI SQL firewall, and PDF/HTML/JSON/CSV/XLSX reports.
 - `tests/test_api_e2e.py`: Full REST API lifecycle, persistence, security rejection (unsafe extensions, SQL guardrails), and edge cases (all-null/constant columns).
 
-## Frontend Build & Browser Verification
+## Frontend Build, Typecheck, and Route Test
 
 ```powershell
-cd frontend
+cd frontend-next
+npm install
+npm run typecheck
 npm run build
+npm run test:routes
 ```
 
-Browser verification exercises the running FastAPI + React application across overview, dataset upload/demo switching, Dataset Explorer pagination/sorting/inspection, Contract Builder, Transformation preview/apply/rollback, Relationships heatmap, ML Studio, Decision Studio, AI Analyst, and Report downloads with zero console/network errors.
+- `npm run typecheck` runs `next typegen` and then `tsc --noEmit`.
+- `npm run build` writes a static export to `frontend-next/out`.
+- `npm run test:routes` checks that all 24 workspace routes exist and that no Vite-only environment access remains.
+
+FastAPI serves `frontend-next/out` at `/` when the directory exists. The old `frontend/` app remains for rollback.
+
+## Browser Verification
+
+Start FastAPI on `127.0.0.1:8000` and the Next.js dev server on `127.0.0.1:3000`. Then check:
+
+- Overview, Datasets, Explorer, Relationships, and Decision Studio.
+- Dataset upload and demo switching.
+- Explorer pagination, sorting, filtering, and column inspection.
+- Contract save and rule exception registration.
+- Transformation preview, apply, and rollback.
+- Decision simulation and the tornado chart.
+- AI Analyst question and SQL result table.
+- Report downloads.
+- Light and dark themes, Ctrl+K, and a 390 px viewport.
+
+Phase 2 checked Overview, Datasets, Explorer, Relationships, and Decision Studio, plus the decision simulation, PDF export, AI query, theme toggle, command palette, and the 390 px layout. The remaining checks are listed in `docs/phase-2-report.md`.

@@ -189,7 +189,7 @@ def create_app(
         description="Universal Data Intelligence & Decision Engineering Platform — From Untrusted Data to Trusted Decisions.",
     )
 
-    cors_origins = os.getenv("DECISIONIQ_CORS_ORIGINS", "http://localhost:5175,http://127.0.0.1:5175,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000").split(",")
+    cors_origins = os.getenv("DECISIONIQ_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000").split(",")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in cors_origins if o.strip()],
@@ -1020,10 +1020,11 @@ def create_app(
             raise HTTPException(status_code=404, detail="Job not found.")
         return {"status": "cancelled", "job_id": job_id}
 
-    # Serve built frontend SPA when present
-    dist_dir = PROJECT_ROOT / "frontend" / "dist"
-    if dist_dir.is_dir():
-        app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="frontend")
+    # Serve the built frontend when present. The Next.js static export takes priority.
+    for candidate in (PROJECT_ROOT / "frontend-next" / "out", PROJECT_ROOT / "frontend" / "dist"):
+        if candidate.is_dir():
+            app.mount("/", StaticFiles(directory=str(candidate), html=True), name="frontend")
+            break
 
     return app
 

@@ -6,7 +6,7 @@ DecisionIQ separates raw data preservation, analytical computation, metadata per
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript + Vite (DecisionIQ Precision UI)"] -->|REST JSON / Multipart| API["FastAPI Backend (/api/v1)"]
+    UI["Next.js 16 App Router + TypeScript (DecisionIQ Precision UI)"] -->|REST JSON / Multipart| API["FastAPI Backend (/api/v1)"]
     API --> ING["Universal Ingestion (CSV/Excel/JSON/Parquet/SQLite/SQL)"]
     ING -->|SHA-256 Archive| RAW["data/raw/ (Immutable)"]
     ING -->|Parquet Snapshot| PROC["data/processed/ (Versioned)"]
@@ -32,7 +32,45 @@ flowchart LR
 - `src/decisioniq/ai/`: `AIAnalystEngine` with DuckDB read-only SQL firewall and deterministic grounded synthesis.
 - `src/decisioniq/reporting/`: `ReportGenerator` supporting 5 audience profiles and `pdf`/`html`/`json`/`csv`/`xlsx` exports.
 - `src/decisioniq/storage/` & `src/decisioniq/api/`: SQLAlchemy SQLite persistence + background `JobManager` + FastAPI routes.
-- `frontend/`: React 18, TypeScript, Tailwind CSS (`DecisionIQ Precision` tokens), TanStack Query, TanStack Table, and Apache ECharts.
+- `frontend-next/`: Next.js 16 App Router, React 19, strict TypeScript, Tailwind CSS (`DecisionIQ Precision` tokens), TanStack Query, TanStack Table, Recharts, and a temporary ECharts wrapper. The build is a static export served by FastAPI.
+- `frontend/`: legacy React 18 + Vite app. Kept as a rollback path until Phase 3.
+
+## Frontend Architecture (Phase 2)
+
+```
+frontend-next/
+  app/
+    layout.tsx                 # fonts, theme bootstrap, providers
+    page.tsx                   # redirect to the last page or /overview
+    (workspace)/
+      layout.tsx               # AppShell
+      <route>/page.tsx         # 24 routes
+  components/
+    layout/AppShell.tsx
+    CommandPalette.tsx
+    StatusBadge.tsx
+    charts/EChartBox.tsx       # temporary ECharts wrapper
+    charts/QualityBarChart.tsx # Recharts
+  features/
+    overview/ datasets/ explorer/ data-trust/ analytics/ predictive/ decision/ resources/
+  lib/
+    api/client.ts              # typed client for all 48 endpoints
+    navigation.ts              # route and navigation map
+    connectors/                # Grafana/Superset extension points
+    visualizations/palette.ts
+  providers/
+    workspace.tsx              # route-aware client state
+    query-provider.tsx
+  types/
+  tests/routes.test.mjs
+```
+
+- The interactive analytical pages are client components. Server components are used for the route shells and metadata.
+- The API client is the only place that knows the base URL. In development it defaults to `http://127.0.0.1:8000/api/v1`; in the static export it uses `/api/v1` on the same origin.
+- `WorkspaceProvider` reads `localStorage` after mount. This avoids a server/client hydration mismatch.
+- The route map is centralized in `lib/navigation.ts`. The sidebar, command palette, and redirects use it.
+- ECharts is temporary. Phase 3 replaces the remaining charts and removes the dependency.
+- `lib/connectors/` defines a stable `AnalyticalContract`. Grafana OSS and Apache Superset adapters consume it. No connector makes network calls in Phase 2.
 
 ## Security & Single-User Local Mode
 

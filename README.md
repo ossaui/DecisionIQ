@@ -2,7 +2,9 @@
 
 > **From Untrusted Data to Trusted Decisions.**
 
-DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive modeling, and prescriptive decision engineering platform built with **FastAPI**, **DuckDB**, **Scikit-learn / XGBoost**, **SciPy**, and **React + TypeScript + Vite + Apache ECharts** using the **DecisionIQ Precision** design system.
+DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive modeling, and prescriptive decision engineering platform. The backend uses **FastAPI**, **DuckDB**, **Scikit-learn / XGBoost**, and **SciPy**. The frontend uses **Next.js 16 App Router**, **TypeScript**, **Recharts**, and the **DecisionIQ Precision** design system.
+
+Phase 2 migrated the frontend from React + Vite to Next.js. Apache ECharts remains temporarily for the existing charts and is scheduled for removal in Phase 3. The Python engines and the `/api/v1` contract are unchanged.
 
 ---
 
@@ -28,27 +30,31 @@ DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive mod
 
 ## Local Setup & Start Commands (Windows PowerShell)
 
-### 1. Clone & Install Dependencies
+### 1. Clone & Install the Backend
 
 ```powershell
 git clone https://github.com/ossaui/DecisionIQ.git
 cd DecisionIQ
 pip install -e .
-pip install fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx
+pip install fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil
 ```
 
+### 2. Install the Next.js Frontend
+
 ```powershell
-cd frontend
+cd frontend-next
 npm install
-npm run build
 cd ..
 ```
 
-### 2. Start the Application
+### 3. Start the Application
 
-**Option A — Single-Server Mode (serves React UI + FastAPI API on port `8000`):**
+**Option A — Single-Server Mode (FastAPI serves the Next.js static export and the API on port `8000`):**
 
 ```powershell
+cd frontend-next
+npm run build
+cd ..
 python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -56,7 +62,7 @@ python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
 - Health check: `http://127.0.0.1:8000/api/v1/health`
 - OpenAPI Swagger UI: `http://127.0.0.1:8000/docs`
 
-**Option B — Separate Dev Servers (Hot-Reload Frontend + Backend):**
+**Option B — Separate Dev Servers (hot reload for the frontend and backend):**
 
 - Terminal 1 (Backend):
   ```powershell
@@ -64,17 +70,21 @@ python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
   ```
 - Terminal 2 (Frontend):
   ```powershell
-  cd frontend
+  cd frontend-next
   npm run dev
   ```
-  Open `http://127.0.0.1:5175/`.
+  Open `http://127.0.0.1:3000/`.
 
-### 3. Docker Compose (Optional)
+The dev client calls `http://127.0.0.1:8000/api/v1` by default. The backend CORS default includes port 3000. If your `.env` sets `DECISIONIQ_CORS_ORIGINS`, add `http://localhost:3000,http://127.0.0.1:3000`.
+
+### 4. Docker Compose (Optional)
 
 ```powershell
 copy .env.example .env
 docker compose up --build -d
 ```
+
+The Dockerfile builds the Next.js static export and copies it into the Python image. FastAPI serves it at `/`.
 
 ---
 
@@ -95,16 +105,39 @@ Measured locally on Windows 11 (16 GB RAM, CPU-only):
 
 ## Testing
 
+### Backend
+
 ```powershell
 pytest tests -v
 ```
 
 Latest verified run: **202 passed, 0 failed**.
 
+### Frontend
+
+```powershell
+cd frontend-next
+npm run typecheck
+npm run build
+npm run test:routes
+```
+
+- `npm run typecheck` runs `next typegen` and `tsc --noEmit`.
+- `npm run build` writes the static export to `frontend-next/out`.
+- `npm run test:routes` checks the 24 routes and the absence of Vite-only environment access.
+
+The Phase 2 test log is in `docs/phase-2-report.md`.
+
 ---
 
 ## Documentation
 
+- [Phase 2 Report](docs/phase-2-report.md)
+- [Dependency Inventory](docs/dependency-inventory.md)
+- [Architecture Audit](docs/architecture-audit.md)
+- [Migration Plan](docs/migration-plan.md)
+- [Feature Parity Checklist](docs/feature-parity-checklist.md)
+- [Connector Feasibility](docs/connector-feasibility.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [User Guide](docs/USER_GUIDE.md)
 - [Data Contracts & Contextual Validation](docs/DATA_CONTRACTS.md)
@@ -116,3 +149,13 @@ Latest verified run: **202 passed, 0 failed**.
 - [Deployment Guide](docs/DEPLOYMENT.md)
 - [Business Case Studies](docs/BUSINESS_CASE_STUDIES.md)
 - [Project Completion Matrix](docs/PROJECT_COMPLETION_MATRIX.md)
+
+---
+
+## Phase 2 Scope Notes
+
+- No Power BI, Entra ID, Power BI Embedded, Grafana Cloud, Grafana Enterprise, or commercial Superset hosting.
+- No mandatory paid LLM API. The AI Analyst works in deterministic mode without a key.
+- Grafana OSS and Apache Superset are optional extension points only. No integration is implemented.
+- The legacy `frontend/` app remains as a rollback path.
+- The legacy `dashboard/` still embeds ECharts. Its fate is Phase 3 decision D3.

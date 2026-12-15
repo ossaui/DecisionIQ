@@ -1,9 +1,9 @@
-# Multi-stage Dockerfile for DecisionIQ (Frontend build + FastAPI backend)
-FROM node:20-slim AS frontend-builder
-WORKDIR /app/frontend
-COPY frontend/package*.json ./
+# Multi-stage Dockerfile for DecisionIQ (Next.js static export + FastAPI backend)
+FROM node:22-slim AS frontend-builder
+WORKDIR /app/frontend-next
+COPY frontend-next/package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY frontend/ ./
+COPY frontend-next/ ./
 RUN npm run build
 
 FROM python:3.12-slim AS runtime
@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir -e . \
     fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost \
     chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil
 
-COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+COPY --from=frontend-builder /app/frontend-next/out ./frontend-next/out
 
 RUN mkdir -p data/raw data/processed data/warehouse logs reports
 EXPOSE 8000
