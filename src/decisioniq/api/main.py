@@ -25,6 +25,14 @@ except ImportError:
     pass
 
 from decisioniq.ai import AIAnalystEngine
+from decisioniq.analytics import (
+    ANALYTICAL_SCHEMA_VERSION,
+    AnalyticalCatalog,
+    AnalyticalRecord,
+    AnalyticalTable,
+    table_to_csv,
+)
+from decisioniq.analytics import builders as analytics_builders
 from decisioniq.business import BusinessIntelligenceEngine, DiagnosticEngine
 from decisioniq.consistency import DataConsistencyEngine
 from decisioniq.decision import DecisionStudioEngine
@@ -580,13 +588,28 @@ def create_app(
         is_num = pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
 
         histogram = []
+        distribution_bins: list[dict[str, Any]] = []
         quantiles = {}
+        missing_count = int(s.isna().sum())
+        row_count = len(s)
         if is_num:
             vals = pd.to_numeric(s, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
             if not vals.empty:
+                # Backend aggregation: the browser receives at most 15 bins, even for 500k+ rows.
                 counts, edges = np.histogram(vals.to_numpy(dtype=float), bins=min(15, max(5, int(vals.nunique()))))
                 histogram = [
                     {"bin": f"{edges[i]:.2f}–{edges[i+1]:.2f}", "count": int(counts[i])}
+                    for i in range(len(counts))
+                ]
+                distribution_bins = [
+                    {
+                        "index": i,
+                        "label": f"{edges[i]:.2f}–{edges[i+1]:.2f}",
+                        "lower": float(edges[i]),
+                        "upper": float(edges[i + 1]),
+                        "count": int(counts[i]),
+                        "percentage": round(float(counts[i]) / max(1, len(vals)) * 100, 4),
+                    }
                     for i in range(len(counts))
                 ]
                 quantiles = {
@@ -600,20 +623,74 @@ def create_app(
                     "mean": round(float(vals.mean()), 4),
                     "std": round(float(vals.std(ddof=1)), 4) if len(vals) > 1 else 0.0,
                 }
+                distribution_metadata: dict[str, Any] = {
+                    "kind": "histogram",
+                    "method": "numpy.histogram_equal_width",
+                    "bins": int(len(counts)),
+                    "bin_edges": [float(edge) for edge in edges],
+                    "observations": int(len(vals)),
+                    "total_rows": row_count,
+                    "missing_rows": missing_count,
+                    "sampled": False,
+                    "note": "Histogram computed on all finite values in the backend.",
+                }
+                distribution_bins = _json_safe(distribution_bins)
+                distribution_metadata = _json_safe(distribution_metadata)
+            else:
+                distribution_metadata = {
+                    "kind": "histogram",
+                    "method": "numpy.histogram_equal_width",
+                    "bins": 0,
+                    "bin_edges": [],
+                    "observations": 0,
+                    "total_rows": row_count,
+                    "missing_rows": missing_count,
+                    "sampled": False,
+                    "note": "No finite numeric values are available.",
+                }
         else:
-            vc = s.dropna().astype(str).value_counts().head(12)
+            all_counts = s.dropna().astype(str).value_counts()
+            vc = all_counts.head(12)
             histogram = [{"bin": str(k), "count": int(v)} for k, v in vc.items()]
+            total_observed = int(all_counts.sum())
+            distribution_bins = _json_safe([
+                {
+                    "index": i,
+                    "label": str(k),
+                    "lower": None,
+                    "upper": None,
+                    "count": int(v),
+                    "percentage": round(int(v) / max(1, total_observed) * 100, 4),
+                }
+                for i, (k, v) in enumerate(vc.items())
+            ])
+            other_count = int(all_counts.iloc[12:].sum()) if len(all_counts) > 12 else 0
+            distribution_metadata = _json_safe({
+                "kind": "categorical",
+                "method": "frequency_count",
+                "categories_total": int(len(all_counts)),
+                "categories_shown": int(len(vc)),
+                "truncated": bool(len(all_counts) > 12),
+                "other_count": other_count,
+                "observations": total_observed,
+                "total_rows": row_count,
+                "missing_rows": missing_count,
+                "sampled": False,
+                "note": "Top 12 categories by non-null frequency; other categories are counted in other_count.",
+            })
 
         return _json_safe({
             "column_name": column_name,
             "physical_dtype": str(s.dtype),
-            "row_count": len(s),
-            "missing_count": int(s.isna().sum()),
+            "row_count": row_count,
+            "missing_count": missing_count,
             "missing_pct": round(float(s.isna().mean() * 100), 2),
             "unique_count": int(s.nunique(dropna=True)),
             "semantic": sem,
             "quantiles": quantiles,
             "distribution": histogram,
+            "distribution_bins": distribution_bins,
+            "distribution_metadata": distribution_metadata,
             "sample_values": [_json_safe(v) for v in s.dropna().head(8).tolist()],
         })
 
@@ -1020,8 +1097,115 @@ def create_app(
             raise HTTPException(status_code=404, detail="Job not found.")
         return {"status": "cancelled", "job_id": job_id}
 
+    # --- Canonical Analytical Contracts & BI-ready exports (Phase 3) ---
+    # Additive endpoints. Existing /api/v1 endpoints remain unchanged and backward compatible.
+    analytical_entity_ids = {definition.id for definition in analytics_builders.ENTITY_DEFINITIONS}
+
+    def _analytics_table(dataset_id: str, entity: str, version_id: str | None, endpoint_path: str) -> AnalyticalTable:
+        ds = store.get_dataset(dataset_id)
+        if not ds:
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        if entity not in analytical_entity_ids:
+            raise HTTPException(status_code=404, detail=f"Unknown analytical entity '{entity}'.")
+        vid = version_id or ds.get("active_version_id")
+        dataset_name = ds.get("name")
+        analysis_id = f"{entity}:{dataset_id}:{vid}"
+
+        if entity == "dataset_profile":
+            profiling = get_profiling(dataset_id, version_id)
+            quality_art = store.get_latest_artifact(dataset_id, "quality", version_id=vid)
+            quality_payload = quality_art.get("payload") if quality_art else None
+            return analytics_builders.build_dataset_profile(
+                dataset=ds, profiling=profiling, quality=quality_payload, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid
+            )
+        if entity == "column_statistics":
+            profiling = get_profiling(dataset_id, version_id)
+            return analytics_builders.build_column_statistics(dataset=ds, profiling=profiling, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid)
+        if entity == "missing_values":
+            profiling = get_profiling(dataset_id, version_id)
+            return analytics_builders.build_missing_values(dataset=ds, profiling=profiling, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid)
+        if entity == "quality_dimensions":
+            quality = get_quality(dataset_id, version_id)
+            return analytics_builders.build_quality_dimensions(dataset=ds, quality=quality, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid)
+        if entity == "validation_findings":
+            validation = run_validation(dataset_id, version_id)
+            return analytics_builders.build_validation_findings(dataset=ds, validation=validation, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid)
+        if entity == "correlations":
+            relationships = get_relationships(dataset_id, version_id=version_id)
+            return analytics_builders.build_correlations(dataset=ds, relationships=relationships, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid)
+        if entity == "anomaly_summary":
+            anomalies = get_anomalies(dataset_id, version_id=version_id)
+            return analytics_builders.build_anomaly_summary(dataset=ds, anomalies=anomalies, endpoint=endpoint_path, analysis_id=analysis_id, version_id=vid)
+        if entity == "temporal_analysis":
+            temporal = get_temporal(dataset_id)
+            return analytics_builders.build_temporal_analysis(dataset=ds, temporal=temporal, endpoint=endpoint_path, analysis_id=analysis_id)
+        if entity == "decision_sensitivity":
+            artifact = store.get_latest_artifact(dataset_id, "decision", version_id=vid)
+            if not artifact:
+                return analytics_builders.unavailable_table(
+                    entity=entity, dataset_id=dataset_id, dataset_name=dataset_name, version_id=vid,
+                    endpoint=endpoint_path, reason="Run a decision simulation first to create decision sensitivity results.",
+                )
+            return analytics_builders.build_decision_sensitivity(dataset=ds, artifact=artifact, endpoint=endpoint_path)
+        if entity == "decision_allocation":
+            artifact = store.get_latest_artifact(dataset_id, "optimization", version_id=vid)
+            if not artifact:
+                return analytics_builders.unavailable_table(
+                    entity=entity, dataset_id=dataset_id, dataset_name=dataset_name, version_id=vid,
+                    endpoint=endpoint_path, reason="Run LP budget optimization first to create allocation results.",
+                )
+            return analytics_builders.build_decision_allocation(dataset=ds, artifact=artifact, endpoint=endpoint_path)
+        if entity == "decision_trust":
+            artifact = store.get_latest_artifact(dataset_id, "trust", version_id=vid)
+            if not artifact:
+                artifact = {"id": None, "version_id": vid, "created_at": None, "payload": evaluate_trust(dataset_id)}
+            return analytics_builders.build_decision_trust(dataset=ds, artifact=artifact, endpoint=endpoint_path)
+        if entity == "ml_experiments":
+            artifacts = store.list_artifacts(dataset_id, kind="ml")
+            return analytics_builders.build_ml_experiments(dataset=ds, artifacts=artifacts, endpoint=endpoint_path)
+        raise HTTPException(status_code=404, detail=f"Unknown analytical entity '{entity}'.")
+
+    @app.get("/api/v1/datasets/{dataset_id}/analytics/catalog")
+    def get_analytics_catalog(dataset_id: str) -> dict[str, Any]:
+        ds = store.get_dataset(dataset_id)
+        if not ds:
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        catalog = AnalyticalCatalog(dataset_id=dataset_id, entities=analytics_builders.ENTITY_DEFINITIONS)
+        return catalog.model_dump(mode="json")
+
+    @app.get("/api/v1/datasets/{dataset_id}/analytics/schema")
+    def get_analytics_schema(dataset_id: str) -> dict[str, Any]:
+        ds = store.get_dataset(dataset_id)
+        if not ds:
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        return {
+            "schema_version": ANALYTICAL_SCHEMA_VERSION,
+            "models": {
+                "AnalyticalRecord": AnalyticalRecord.model_json_schema(),
+                "AnalyticalTable": AnalyticalTable.model_json_schema(),
+            },
+        }
+
+    @app.get("/api/v1/datasets/{dataset_id}/analytics/entities/{entity}")
+    def get_analytics_entity(
+        dataset_id: str,
+        entity: str,
+        version_id: str | None = None,
+        fmt: str = Query("json", alias="format", pattern="^(json|csv)$"),
+    ) -> Any:
+        endpoint_path = f"/api/v1/datasets/{dataset_id}/analytics/entities/{entity}"
+        table = _analytics_table(dataset_id, entity, version_id, endpoint_path)
+        if fmt == "csv":
+            filename = f"decisioniq_{dataset_id}_{entity}.csv"
+            return Response(
+                content=table_to_csv(table),
+                media_type="text/csv; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
+        return table.model_dump(mode="json")
+
     # Serve the built frontend when present. The Next.js static export takes priority.
-    for candidate in (PROJECT_ROOT / "frontend-next" / "out", PROJECT_ROOT / "frontend" / "dist"):
+    for candidate in (PROJECT_ROOT / "frontend-next" / "out",):
         if candidate.is_dir():
             app.mount("/", StaticFiles(directory=str(candidate), html=True), name="frontend")
             break
