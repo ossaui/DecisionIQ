@@ -44,10 +44,10 @@
 | ID | Decision | Phase 2 choice | Status |
 |---|---|---|---|
 | D1 | Next.js rendering mode | **Static export** (`output: 'export'`). FastAPI serves `frontend-next/out` at `/`. No second runtime. | Closed |
-| D2 | Chart replacement library | **Recharts** for native charts. ECharts stays temporarily for the 14 existing charts. Full replacement is Phase 3. | Closed for Phase 2 |
-| D3 | Legacy dashboard fate | **Deferred to Phase 3.** `dashboard/` is unchanged and still embeds ECharts. | Open |
-| D4 | Authentication scope | **None in Phase 2.** Trusted local mode only. Add auth before any network exposure or connector. | Open |
-| D5 | Connector direction | **Grafana OSS and Apache Superset only.** Power BI is removed from scope. No integration in Phase 2. | Closed for scope |
+| D2 | Chart replacement library | **Recharts** for conventional charts; native SVG/HTML for statistical and specialized charts. ECharts was fully removed in Phase 3. | Closed |
+| D3 | Legacy dashboard fate | **Retired in Phase 3.** `dashboard/`, the legacy Vite `frontend/`, and `scripts/build_dashboard.py` were deleted. Rollback is through git history. | Closed |
+| D4 | Authentication scope | **None in Phase 3.** Trusted local mode only. Add auth before any network exposure or connector. | Open |
+| D5 | Connector direction | **Grafana OSS and Apache Superset only.** Canonical exports are ready; no connector is deployed. | Closed for scope (readiness only) |
 | D6 | Python dependency lock | **Open.** `pyproject.toml` still does not declare all runtime dependencies. | Open |
 
 **Gate:** Phase 3 must not remove ECharts until the replacement charts pass the parity checklist. Connectors must not start until D4 and D5 are closed.

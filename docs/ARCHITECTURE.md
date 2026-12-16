@@ -32,8 +32,8 @@ flowchart LR
 - `src/decisioniq/ai/`: `AIAnalystEngine` with DuckDB read-only SQL firewall and deterministic grounded synthesis.
 - `src/decisioniq/reporting/`: `ReportGenerator` supporting 5 audience profiles and `pdf`/`html`/`json`/`csv`/`xlsx` exports.
 - `src/decisioniq/storage/` & `src/decisioniq/api/`: SQLAlchemy SQLite persistence + background `JobManager` + FastAPI routes.
-- `frontend-next/`: Next.js 16 App Router, React 19, strict TypeScript, Tailwind CSS (`DecisionIQ Precision` tokens), TanStack Query, TanStack Table, Recharts, and a temporary ECharts wrapper. The build is a static export served by FastAPI.
-- `frontend/`: legacy React 18 + Vite app. Kept as a rollback path until Phase 3.
+- `frontend-next/`: Next.js 16 App Router, React 19, strict TypeScript, Tailwind CSS (`DecisionIQ Precision` tokens), TanStack Query, TanStack Table, Recharts, and native SVG/HTML visualization components. ECharts is removed. The build is a static export served by FastAPI.
+- `frontend/`: legacy React 18 + Vite app. Retired in Phase 3 (decision D3); available in git history.
 
 ## Frontend Architecture (Phase 2)
 
@@ -49,8 +49,9 @@ frontend-next/
     layout/AppShell.tsx
     CommandPalette.tsx
     StatusBadge.tsx
-    charts/EChartBox.tsx       # temporary ECharts wrapper
-    charts/QualityBarChart.tsx # Recharts
+    visualizations/core/       # ChartContainer, tooltip, legend, states
+    visualizations/statistical/ # Recharts + native SVG/HTML charts
+    visualizations/decision/   # Sensitivity tornado, allocation chart
   features/
     overview/ datasets/ explorer/ data-trust/ analytics/ predictive/ decision/ resources/
   lib/
