@@ -1,10 +1,33 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
-import { EChartBox } from '@/components/charts/EChartBox';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { HorizontalBarChart } from '@/components/visualizations/statistical/HorizontalBarChart';
+import { adaptAllocation, adaptDecisionTrustPerturbations, adaptSensitivity } from '@/lib/visualizations/adapters';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
+
+const SensitivityTornado = dynamic(() => import('@/components/visualizations/decision/SensitivityTornado').then((mod) => mod.SensitivityTornado), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[220px] w-full" aria-hidden="true" />,
+});
+const AllocationComparisonChart = dynamic(() => import('@/components/visualizations/decision/AllocationComparisonChart').then((mod) => mod.AllocationComparisonChart), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[280px] w-full" aria-hidden="true" />,
+});
+
+function errText(error: unknown): string {
+  return error instanceof Error ? error.message : 'The server response could not be read.';
+}
+
+function safeAdapt<T>(fn: () => T): { data: T | null; error: string | null } {
+  try {
+    return { data: fn(), error: null };
+  } catch (error) {
+    return { data: null, error: errText(error) };
+  }
+}
 
 export const DecisionStudioPage: React.FC = () => {
   const { activeDatasetId, pushToast, setPage } = useWorkspace();
@@ -15,10 +38,22 @@ export const DecisionStudioPage: React.FC = () => {
   const [budget, setBudget] = useState(100000);
   const [simRes, setSimRes] = useState<any>(null);
   const [optRes, setOptRes] = useState<any>(null);
+  const [simError, setSimError] = useState<string | null>(null);
+  const [optError, setOptError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'sim' | 'opt' | null>(null);
+
+  useEffect(() => {
+    setSimRes(null);
+    setOptRes(null);
+    setSimError(null);
+    setOptError(null);
+  }, [activeDatasetId]);
 
   if (!activeDatasetId) return <HonestStateCard title="Decision Studio" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
 
   const runSimulation = async () => {
+    setBusy('sim');
+    setSimError(null);
     try {
       const res = await api.simulateDecision(activeDatasetId, {
         demand_change_pct: demandPct,
@@ -30,19 +65,31 @@ export const DecisionStudioPage: React.FC = () => {
       setSimRes(res);
       pushToast('success', 'What-if scenario & Monte Carlo simulation updated.');
     } catch (err: any) {
-      pushToast('error', err.message);
+      setSimError(err?.message || 'Decision simulation failed.');
+      pushToast('error', err?.message || 'Decision simulation failed.');
+    } finally {
+      setBusy(null);
     }
   };
 
   const runOptimize = async () => {
+    setBusy('opt');
+    setOptError(null);
     try {
       const res = await api.optimizeDecision(activeDatasetId, { total_budget: budget });
       setOptRes(res);
       pushToast('success', 'Linear programming resource allocation solved.');
     } catch (err: any) {
-      pushToast('error', err.message);
+      setOptError(err?.message || 'Budget optimization failed.');
+      pushToast('error', err?.message || 'Budget optimization failed.');
+    } finally {
+      setBusy(null);
     }
   };
+
+  const simChart = simRes?.status === 'completed' ? safeAdapt(() => adaptSensitivity(simRes)) : null;
+  const optChart = optRes?.status === 'completed' ? safeAdapt(() => adaptAllocation(optRes)) : null;
+  const mc = simRes?.uncertainty_monte_carlo;
 
   return (
     <div className="flex flex-col gap-gutter-xl">
@@ -78,72 +125,88 @@ export const DecisionStudioPage: React.FC = () => {
           </label>
         </div>
         <div className="flex flex-wrap gap-gutter-sm">
-          <button type="button" onClick={runSimulation} className="diq-btn-primary">Simulate What-If & Monte Carlo</button>
-          <button type="button" onClick={runOptimize} className="diq-btn-secondary">Solve LP Budget Allocation</button>
+          <button type="button" onClick={runSimulation} disabled={busy !== null} className="diq-btn-primary disabled:opacity-60">
+            {busy === 'sim' ? 'Simulating...' : 'Simulate What-If & Monte Carlo'}
+          </button>
+          <button type="button" onClick={runOptimize} disabled={busy !== null} className="diq-btn-secondary disabled:opacity-60">
+            {busy === 'opt' ? 'Solving...' : 'Solve LP Budget Allocation'}
+          </button>
         </div>
+        {simError && (
+          <div role="alert" className="text-body-sm text-light-error flex items-center justify-between gap-2">
+            <span>Simulation error: {simError}</span>
+            <button type="button" onClick={runSimulation} className="diq-btn-secondary py-1 px-2.5 text-label-sm">Retry</button>
+          </div>
+        )}
+        {optError && (
+          <div role="alert" className="text-body-sm text-light-error flex items-center justify-between gap-2">
+            <span>Optimization error: {optError}</span>
+            <button type="button" onClick={runOptimize} className="diq-btn-secondary py-1 px-2.5 text-label-sm">Retry</button>
+          </div>
+        )}
       </section>
 
       {simRes?.status === 'completed' && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
-          <article className="lg:col-span-6 diq-card flex flex-col gap-gutter-md">
+          <article className="lg:col-span-5 diq-card flex flex-col gap-gutter-md">
             <h2 className="font-title text-title-md">{simRes.metric_name}</h2>
             <div className="grid grid-cols-3 gap-gutter-sm text-center">
               <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container">
                 <div className="text-label-sm">Baseline</div>
-                <div className="font-mono text-mono-md mt-1 tabular-nums">{simRes.baseline_outcome.toLocaleString()}</div>
+                <div className="font-mono text-mono-md mt-1 tabular-nums">{simRes.baseline_outcome != null ? simRes.baseline_outcome.toLocaleString() : 'Not available'}</div>
               </div>
               <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-primary">
                 <div className="text-label-sm text-light-primary">Proposed</div>
-                <div className="font-mono text-mono-md mt-1 tabular-nums">{simRes.proposed_outcome.toLocaleString()}</div>
+                <div className="font-mono text-mono-md mt-1 tabular-nums">{simRes.proposed_outcome != null ? simRes.proposed_outcome.toLocaleString() : 'Not available'}</div>
               </div>
               <div className="p-gutter-md rounded bg-success-container text-on-success-container">
                 <div className="text-label-sm">P(Beat Baseline)</div>
-                <div className="font-mono text-mono-md mt-1 tabular-nums">{simRes.uncertainty_monte_carlo.prob_beat_baseline_pct}%</div>
+                <div className="font-mono text-mono-md mt-1 tabular-nums">{mc?.prob_beat_baseline_pct != null ? `${mc.prob_beat_baseline_pct}%` : 'Not available'}</div>
               </div>
             </div>
-            <div className="text-body-sm font-mono">
-              Monte Carlo (n={simRes.uncertainty_monte_carlo.trials}): P05={simRes.uncertainty_monte_carlo.p05.toLocaleString()} · P50={simRes.uncertainty_monte_carlo.p50.toLocaleString()} · P95={simRes.uncertainty_monte_carlo.p95.toLocaleString()}
-            </div>
-            <p className="text-body-sm text-warning">{simRes.disclaimer}</p>
+            {mc && (
+              <div className="text-body-sm font-mono">
+                Monte Carlo (n={mc.trials}): P05={mc.p05 != null ? mc.p05.toLocaleString() : 'Not available'} · P50={mc.p50 != null ? mc.p50.toLocaleString() : 'Not available'} · P95={mc.p95 != null ? mc.p95.toLocaleString() : 'Not available'}
+              </div>
+            )}
+            {simRes.disclaimer && <p className="text-body-sm text-warning">{simRes.disclaimer}</p>}
           </article>
 
-          <article className="lg:col-span-6 diq-card">
-            <h2 className="font-title text-title-md mb-2">Sensitivity Swing (±10pp per Lever)</h2>
-            <EChartBox
-              option={{
-                tooltip: { trigger: 'axis' },
-                grid: { left: 160, right: 20, top: 10, bottom: 25 },
-                xAxis: { type: 'value' },
-                yAxis: { type: 'category', data: simRes.sensitivity_tornado.map((s: any) => s.lever).reverse() },
-                series: [{ type: 'bar', data: simRes.sensitivity_tornado.map((s: any) => s.swing).reverse(), itemStyle: { color: '#0032C7' } }],
-              }}
-              height={240}
-              title="Sensitivity Swing"
-            />
-          </article>
+          <div className="lg:col-span-7 min-w-0">
+            {simChart?.error && (
+              <div className="diq-card text-body-sm text-light-error" role="alert">Sensitivity data could not be read: {simChart.error}</div>
+            )}
+            {simChart?.data && (
+              <SensitivityTornado
+                data={simChart.data}
+                title="Sensitivity Swing (±10pp per Lever)"
+                chartId="decision-sensitivity"
+                datasetId={`${activeDatasetId}:${demandPct}:${pricePct}:${costPct}:${returnRedPct}:${budget}`}
+                sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/decision/simulate`}
+                description="Each bar shows the outcome when one lever moves −10 and +10 percentage points around the proposed scenario."
+                height={240}
+              />
+            )}
+          </div>
         </section>
       )}
 
       {optRes?.status === 'completed' && (
-        <section className="diq-card flex flex-col gap-gutter-md">
-          <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-md">LP Constrained Resource Allocation ({optRes.group_column})</h2>
-            <StatusBadge status="completed" text={`Est. Lift +${optRes.estimated_lift_pct}%`} />
-          </div>
-          <EChartBox
-            option={{
-              tooltip: { trigger: 'axis' },
-              legend: { data: ['Optimized Budget', 'Equal Baseline'] },
-              xAxis: { type: 'category', data: optRes.allocations.map((a: any) => a.segment) },
-              yAxis: { type: 'value' },
-              series: [
-                { name: 'Optimized Budget', type: 'bar', data: optRes.allocations.map((a: any) => a.recommended_budget), itemStyle: { color: '#0032C7' } },
-                { name: 'Equal Baseline', type: 'bar', data: optRes.allocations.map((a: any) => a.baseline_equal_budget), itemStyle: { color: '#C4C5D9' } },
-              ],
-            }}
-            height={270}
-            title="LP Resource Allocation"
-          />
+        <section className="min-w-0">
+          {optChart?.error && (
+            <div className="diq-card text-body-sm text-light-error" role="alert">Allocation data could not be read: {optChart.error}</div>
+          )}
+          {optChart?.data && (
+            <AllocationComparisonChart
+              data={optChart.data}
+              title={`LP Constrained Resource Allocation (${optRes.group_column})`}
+              chartId="decision-allocation"
+              datasetId={`${activeDatasetId}:${budget}`}
+              sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/decision/optimize`}
+              description="Optimized budget per segment compared with an equal-split baseline, both computed by the backend LP solver."
+              height={280}
+            />
+          )}
         </section>
       )}
     </div>
@@ -158,12 +221,14 @@ export const DecisionTrustPage: React.FC = () => {
     enabled: !!activeDatasetId,
   });
   if (!activeDatasetId) return <HonestStateCard title="Decision Reliability" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
-  const data = trustQ.data;
+  if (trustQ.isError) return <HonestStateCard title="Decision Reliability" status="error" reason={`Could not load the trust report: ${errText(trustQ.error)}`} actionLabel="Retry" onAction={() => trustQ.refetch()} />;
+  const data: any = trustQ.data;
   if (!data) return <div className="diq-card">Evaluating Trust Gates & Perturbation Stability...</div>;
+  const perturbationChart = safeAdapt(() => adaptDecisionTrustPerturbations(data));
 
   return (
     <div className="flex flex-col gap-gutter-xl">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
         <div>
           <h1 className="font-headline text-headline-lg">Decision Reliability & Trust Gates</h1>
           <p className="text-body-md text-light-on-surface-variant">{data.guidance}</p>
@@ -187,19 +252,22 @@ export const DecisionTrustPage: React.FC = () => {
         ))}
       </section>
 
-      <section className="diq-card">
-        <h2 className="font-title text-title-md mb-3">Perturbation Stress Tests</h2>
-        <div className="divide-y divide-light-outline-variant/60">
-          {(data.perturbation_tests || []).map((p: any, i: number) => (
-            <div key={i} className="py-2 flex items-center justify-between text-body-sm">
-              <span>{p.perturbation}</span>
-              <div className="flex items-center gap-3">
-                <span className="font-mono tabular-nums">Metric shift: {p.metric_shift_pct}%</span>
-                <StatusBadge status={p.stable ? 'passed' : 'warning'} text={p.stable ? 'Stable' : 'Sensitive'} />
-              </div>
-            </div>
-          ))}
-        </div>
+      <section className="min-w-0">
+        <HorizontalBarChart
+          data={perturbationChart.data ?? { bars: [], valueLabel: 'Mean metric shift after perturbation', unit: 'percent' }}
+          title="Perturbation Stress Tests"
+          chartId="decision-perturbation-stability"
+          datasetId={activeDatasetId}
+          sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/trust`}
+          description="Mean metric shift after each backend perturbation test, compared with the 5% stability threshold."
+          measurement="Mean percentage shift of the decision metric after perturbing the data as described in each test."
+          interpretation="Shorter bars mean the decision is more stable under that perturbation. Bars that cross the dashed 5% line are marked sensitive by the backend."
+          importance="Stable recommendations are less likely to change when small data issues are corrected."
+          threshold="Tests with shift at or above 5% are sensitive. Investigate those data conditions before relying on the recommendation."
+          error={perturbationChart.error}
+          emptyMessage="No perturbation tests are available in the trust report."
+          height={210}
+        />
       </section>
     </div>
   );

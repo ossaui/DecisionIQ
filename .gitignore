@@ -16,7 +16,6 @@ configs/clients/
 
 # Frontend & IDE
 node_modules/
-frontend/dist/
 .vscode/
 
 # Business data
@@ -28,9 +27,6 @@ data/synthetic/
 
 # External datasets
 data/external/
-
-# Generated dashboard containing analytical data
-dashboard/index.html
 
 reports/validation/
 

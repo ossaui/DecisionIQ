@@ -1,10 +1,29 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
-import { EChartBox } from '@/components/charts/EChartBox';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { HorizontalBarChart } from '@/components/visualizations/statistical/HorizontalBarChart';
+import { adaptCorrelationMatrix, adaptMissingBars, adaptNumericDrivers, adaptRelationshipNetwork, adaptSegmentDrivers, adaptTemporalSeries } from '@/lib/visualizations/adapters';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
+
+const CorrelationHeatmap = dynamic(() => import('@/components/visualizations/statistical/CorrelationHeatmap').then((mod) => mod.CorrelationHeatmap), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[260px] w-full" aria-hidden="true" />,
+});
+const RelationshipNetworkChart = dynamic(() => import('@/components/visualizations/statistical/RelationshipNetworkChart').then((mod) => mod.RelationshipNetworkChart), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[340px] w-full" aria-hidden="true" />,
+});
+const TemporalSeriesChart = dynamic(() => import('@/components/visualizations/statistical/TemporalSeriesChart').then((mod) => mod.TemporalSeriesChart), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[340px] w-full" aria-hidden="true" />,
+});
+
+function errText(error: unknown): string {
+  return error instanceof Error ? error.message : 'The server response could not be read.';
+}
 
 export const StatisticsPage: React.FC = () => {
   const { activeDatasetId, activeVersionId, setPage } = useWorkspace();
@@ -20,6 +39,10 @@ export const StatisticsPage: React.FC = () => {
   });
 
   if (!activeDatasetId) return <HonestStateCard title="Statistical Intelligence" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
+
+  if (profQ.isError) {
+    return <HonestStateCard title="Statistical Intelligence" status="error" reason={`Could not load the profiling report: ${errText(profQ.error)}`} actionLabel="Retry" onAction={() => profQ.refetch()} />;
+  }
 
   const statCols = (profQ.data?.modules?.statistical?.result?.columns || []).filter((c: any) => c.status === 'profiled');
   const adv = advQ.data;
@@ -69,6 +92,11 @@ export const StatisticsPage: React.FC = () => {
       </section>
 
       {/* Group Hypothesis Comparisons */}
+      {advQ.isError && (
+        <div className="diq-card text-body-sm text-warning" role="alert">
+          Group comparisons could not be loaded: {errText(advQ.error)}
+        </div>
+      )}
       {adv?.group_comparisons && adv.group_comparisons.length > 0 && (
         <section className="diq-card flex flex-col gap-gutter-md">
           <h2 className="font-title text-title-md">Assumption-Checked Group Comparisons</h2>
@@ -100,7 +128,18 @@ export const MissingPage: React.FC = () => {
     queryFn: () => api.getProfiling(activeDatasetId!, activeVersionId),
     enabled: !!activeDatasetId,
   });
+  const chart = useMemo(() => {
+    if (!profQ.data) return null;
+    try {
+      return { data: adaptMissingBars(profQ.data), error: null as string | null };
+    } catch (error) {
+      return { data: null, error: errText(error) };
+    }
+  }, [profQ.data]);
+
   if (!activeDatasetId) return <HonestStateCard title="Missing-Value Intelligence" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
+  if (profQ.isError) return <HonestStateCard title="Missing-Value Intelligence" status="error" reason={`Could not load missingness: ${errText(profQ.error)}`} actionLabel="Retry" onAction={() => profQ.refetch()} />;
+  if (!profQ.data) return <div className="diq-card">Loading missingness profile...</div>;
   const m = profQ.data?.modules?.missing_values?.result;
   if (!m) return <div className="diq-card">Loading missingness profile...</div>;
 
@@ -112,6 +151,27 @@ export const MissingPage: React.FC = () => {
           Completeness: {m.summary.completeness_percentage}% · Complete rows: {m.summary.complete_rows.toLocaleString()} ({m.summary.complete_row_percentage}%)
         </p>
       </div>
+
+      {chart && (
+        <HorizontalBarChart
+          data={chart.data ?? { bars: [], valueLabel: 'Missing percentage of rows', unit: 'percent' }}
+          title="Missing Percentage by Column"
+          chartId="missing-by-column"
+          datasetId={`${activeDatasetId}:${activeVersionId ?? 'active'}`}
+          sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/profiling`}
+          description="Missing share of rows for each column, colored by the backend severity level."
+          measurement="Missing rows divided by total rows for every profiled column."
+          interpretation="Longer bars mark columns with more missing values. Severity labels and recommended actions come from the backend missing-value profile."
+          importance="Columns with high missingness weaken statistical tests, ML models, and decision simulations."
+          threshold="Columns with substantial missingness should be reviewed before analysis. Use the table under Data table for exact counts and recommendations."
+          error={chart?.error ?? null}
+          loading={profQ.isFetching && !profQ.data}
+          onRetry={() => profQ.refetch()}
+          sortable
+          height={220}
+        />
+      )}
+
       <section className="diq-card overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
@@ -143,70 +203,42 @@ export const MissingPage: React.FC = () => {
 export const RelationshipsPage: React.FC = () => {
   const { activeDatasetId, activeVersionId, setContextDetail, setContextOpen, setPage } = useWorkspace();
   const [selectedPair, setSelectedPair] = useState<string>('Click any heatmap cell to inspect correlation details and p-value.');
+  const [maxColumns, setMaxColumns] = useState(10);
   const relQ = useQuery({
     queryKey: ['relationships', activeDatasetId, activeVersionId],
     queryFn: () => api.getRelationships(activeDatasetId!, undefined, activeVersionId),
     enabled: !!activeDatasetId,
   });
 
+  const prepared = useMemo(() => {
+    if (!relQ.data || (relQ.data as any).status === 'not_applicable') return null;
+    try {
+      const base = (relQ.data as any).base_relationships || {};
+      const allNumeric: string[] = base.numeric_columns || [];
+      const selected = allNumeric.slice(0, maxColumns);
+      return {
+        matrix: adaptCorrelationMatrix(relQ.data, selected, maxColumns),
+        network: adaptRelationshipNetwork(relQ.data, 120),
+        error: null as string | null,
+      };
+    } catch (error) {
+      return { matrix: null, network: null, error: errText(error) };
+    }
+  }, [relQ.data, maxColumns]);
+
   if (!activeDatasetId) return <HonestStateCard title="Relationship Intelligence" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
-  const data = relQ.data;
+  if (relQ.isError) return <HonestStateCard title="Relationship Intelligence" status="error" reason={`Could not load relationships: ${errText(relQ.error)}`} actionLabel="Retry" onAction={() => relQ.refetch()} />;
+  const data: any = relQ.data;
   if (!data) return <div className="diq-card">Computing correlations, Cramér&apos;s V, and relationship network...</div>;
   if (data.status === 'not_applicable') return <HonestStateCard title="Relationship Intelligence" status="not_applicable" reason="Insufficient numeric/categorical columns for association analysis." />;
+  if (prepared?.error) {
+    return <HonestStateCard title="Relationship Intelligence" status="error" reason={`The relationship response could not be displayed: ${prepared.error}`} actionLabel="Retry" onAction={() => relQ.refetch()} />;
+  }
 
   const base = data.base_relationships || {};
-  const numCols: string[] = base.numeric_columns || [];
-  const pearsonList = (base.numeric_relationships || []).filter((r: any) => r.method === 'pearson');
-  const pairLookup: Record<string, any> = {};
-  pearsonList.forEach((r: any) => {
-    pairLookup[`${r.column_a}|${r.column_b}`] = r;
-    pairLookup[`${r.column_b}|${r.column_a}`] = r;
-  });
-
-  const heatPoints: Array<[number, number, number]> = [];
-  numCols.slice(0, 10).forEach((c1, i) => {
-    numCols.slice(0, 10).forEach((c2, j) => {
-      if (i === j) heatPoints.push([i, j, 1.0]);
-      else {
-        const match = pairLookup[`${c1}|${c2}`];
-        heatPoints.push([i, j, match ? Number(match.coefficient.toFixed(2)) : 0]);
-      }
-    });
-  });
-
-  const heatmapOption = {
-    tooltip: { position: 'top' },
-    grid: { top: 20, bottom: 80, left: 120, right: 20 },
-    xAxis: { type: 'category', data: numCols.slice(0, 10), axisLabel: { rotate: 30, fontSize: 11 } },
-    yAxis: { type: 'category', data: numCols.slice(0, 10), axisLabel: { fontSize: 11 } },
-    visualMap: { min: -1, max: 1, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, inRange: { color: ['#006A61', '#F7F9FC', '#0032C7'] } },
-    series: [{ type: 'heatmap', data: heatPoints, label: { show: numCols.length <= 8 } }],
-  };
-
-  const net = data.network || { nodes: [], edges: [] };
-  const networkOption = {
-    tooltip: {},
-    series: [
-      {
-        type: 'graph',
-        layout: 'force',
-        roam: true,
-        label: { show: true, position: 'right', fontSize: 11 },
-        force: { repulsion: 160, edgeLength: 90 },
-        data: net.nodes.map((n: any) => ({
-          name: n.id,
-          symbolSize: 20,
-          itemStyle: { color: n.group === 'numeric' ? '#0032C7' : '#006A61' },
-        })),
-        edges: net.edges.slice(0, 50).map((e: any) => ({
-          source: e.source,
-          target: e.target,
-          value: e.signed_value,
-          lineStyle: { width: Math.max(1, e.weight * 4), opacity: 0.7 },
-        })),
-      },
-    ],
-  };
+  const matrix = prepared?.matrix;
+  const network = prepared?.network;
+  const datasetKey = `${activeDatasetId}:${activeVersionId ?? 'active'}`;
 
   return (
     <div className="flex flex-col gap-gutter-xl">
@@ -218,44 +250,81 @@ export const RelationshipsPage: React.FC = () => {
       </div>
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
-        <article className="lg:col-span-7 diq-card flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md">Pearson Correlation Matrix (r)</h2>
-          {numCols.length >= 2 ? (
-            <EChartBox
-              option={heatmapOption}
-              height={340}
-              title="Correlation Heatmap"
-              onEvents={{
-                click: (params: any) => {
-                  const c1 = numCols[params.value[0]];
-                  const c2 = numCols[params.value[1]];
-                  const match = pairLookup[`${c1}|${c2}`];
-                  const txt = match
-                    ? `${c1} × ${c2}: r = ${match.coefficient.toFixed(3)}, adj_p = ${match.adjusted_p_value?.toExponential(2)} (${match.strength}, n=${match.observations.toLocaleString()})`
-                    : `${c1} × ${c2}: identity / insufficient overlap`;
-                  setSelectedPair(txt);
-                  setContextDetail({
-                    title: `${c1} × ${c2}`,
-                    subtitle: txt,
-                    methodology: 'Pearson linear correlation with Benjamini-Hochberg FDR multiple-testing correction.',
-                    evidence: ['Correlation measures linear co-movement only; never infer causation without controlled study.'],
-                  });
-                  setContextOpen(true);
-                },
+        <article className="lg:col-span-7 flex flex-col gap-gutter-md">
+          {matrix && matrix.allNumericColumns.length > 0 && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <label className="inline-flex items-center gap-1.5 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span>Columns in matrix</span>
+                <select
+                  aria-label="Maximum numeric columns shown in the correlation matrix"
+                  value={maxColumns}
+                  onChange={(event) => setMaxColumns(Number(event.target.value))}
+                  className="px-2 py-1 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-label-sm"
+                >
+                  {[6, 8, 10, 12].map((count) => (
+                    <option key={count} value={count} disabled={count > matrix.allNumericColumns.length && count !== 10}>
+                      Top {Math.min(count, matrix.allNumericColumns.length)}
+                      {count > matrix.allNumericColumns.length ? ' (all)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          {matrix && matrix.columns.length >= 2 ? (
+            <CorrelationHeatmap
+              data={matrix}
+              title="Pearson Correlation Matrix (r)"
+              chartId="correlation-matrix"
+              datasetId={datasetKey}
+              sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/relationships`}
+              description="Signed Pearson correlation for each numeric column pair, with FDR-adjusted significance."
+              measurement="Pearson linear correlation coefficient r in [−1, 1] for each pair, computed by the backend with Benjamini-Hochberg adjustment."
+              interpretation="Blue cells are positive associations, teal cells are negative associations. Darker color means a stronger linear relationship. An asterisk marks FDR-adjusted p < the significance level."
+              importance="A compact view of which features move together, which can reveal redundancy or candidate drivers."
+              threshold="Correlation is not causation. Check the sample size, adjusted p-value, and whether the pair is statistically significant before acting."
+              height={320}
+              onSelectCell={(cell) => {
+                const txt =
+                  cell.coefficient === null
+                    ? `${cell.row} × ${cell.column}: ${cell.reason ?? 'not available'}`
+                    : `${cell.row} × ${cell.column}: r = ${cell.coefficient.toFixed(3)}, adj_p = ${cell.adjustedPValue !== null ? cell.adjustedPValue.toExponential(2) : 'Not available'} (${cell.strength ?? 'Not available'}, n=${cell.observations !== null ? cell.observations.toLocaleString() : 'Not available'})`;
+                setSelectedPair(txt);
+                setContextDetail({
+                  title: `${cell.row} × ${cell.column}`,
+                  subtitle: txt,
+                  methodology: 'Pearson linear correlation with Benjamini-Hochberg FDR multiple-testing correction.',
+                  evidence: [
+                    cell.reason ?? `Coefficient ${cell.coefficient !== null ? cell.coefficient.toFixed(4) : 'Not available'}; raw p-value ${cell.pValue !== null ? cell.pValue.toExponential(3) : 'Not available'}; observations ${cell.observations !== null ? cell.observations.toLocaleString() : 'Not available'}.`,
+                    'Correlation measures linear co-movement only; never infer causation without controlled study.',
+                  ],
+                });
+                setContextOpen(true);
               }}
             />
           ) : (
             <HonestStateCard title="Correlation Heatmap" status="not_applicable" reason="Fewer than 2 continuous numeric columns." />
           )}
-          <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-mono-sm">
+          <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-mono-sm" aria-live="polite">
             {selectedPair}
           </div>
         </article>
 
-        <article className="lg:col-span-5 diq-card flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md">Feature Relationship Network</h2>
-          {net.nodes.length >= 2 && net.edges.length > 0 ? (
-            <EChartBox option={networkOption} height={340} title="Feature Network" />
+        <article className="lg:col-span-5 flex flex-col gap-gutter-md">
+          {network && network.nodes.length >= 2 && network.edges.length > 0 ? (
+            <RelationshipNetworkChart
+              data={network}
+              title="Feature Relationship Network"
+              chartId="relationship-network"
+              datasetId={datasetKey}
+              sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/relationships`}
+              description="Nodes are numeric and categorical features; edges are associations retained by the backend."
+              measurement="Edge thickness follows association weight. Solid edges are numeric correlations; dashed edges are categorical or mixed associations."
+              interpretation="Hover or focus a node to list its strongest connections. Hover an edge to read its signed value, weight, and p-value. Drag to pan and use the zoom controls to inspect dense areas."
+              importance="Shows clusters of related features and isolated features at a glance."
+              threshold="Edges are screened by the backend. Absence of an edge does not prove independence."
+              height={340}
+            />
           ) : (
             <HonestStateCard title="Relationship Network" status="not_applicable" reason="No edges above association reporting threshold." />
           )}
@@ -272,41 +341,52 @@ export const TemporalPage: React.FC = () => {
     queryFn: () => api.getTemporal(activeDatasetId!),
     enabled: !!activeDatasetId,
   });
+  const prepared = useMemo(() => {
+    if (!tempQ.data) return null;
+    try {
+      return { data: adaptTemporalSeries(tempQ.data, 360), error: null as string | null };
+    } catch (error) {
+      return { data: null, error: errText(error) };
+    }
+  }, [tempQ.data]);
 
   if (!activeDatasetId) return <HonestStateCard title="Temporal Intelligence" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
-  const data = tempQ.data;
+  if (tempQ.isError) return <HonestStateCard title="Temporal Intelligence" status="error" reason={`Could not load temporal analysis: ${errText(tempQ.error)}`} actionLabel="Retry" onAction={() => tempQ.refetch()} />;
+  const data: any = tempQ.data;
   if (!data) return <div className="diq-card">Analyzing temporal patterns...</div>;
   if (data.status === 'not_applicable' || data.status === 'insufficient_data') {
     return <HonestStateCard title="Temporal Intelligence" status={data.status} reason={data.reason} />;
   }
-
-  const lineOption = {
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['Observed', 'Rolling Mean'] },
-    dataZoom: [{ type: 'inside' }, { type: 'slider' }],
-    xAxis: { type: 'category', data: (data.series || []).map((p: any) => p.timestamp) },
-    yAxis: { type: 'value' },
-    series: [
-      { name: 'Observed', type: 'line', data: (data.series || []).map((p: any) => p.value), lineStyle: { color: '#0032C7' } },
-      { name: 'Rolling Mean', type: 'line', data: (data.series || []).map((p: any) => p.rolling_mean), lineStyle: { color: '#006A61', width: 2 } },
-    ],
-  };
+  if (prepared?.error || !prepared?.data) {
+    return <HonestStateCard title="Temporal Intelligence" status="error" reason={`The temporal response could not be displayed: ${prepared?.error ?? 'No points available.'}`} actionLabel="Retry" onAction={() => tempQ.refetch()} />;
+  }
 
   return (
     <div className="flex flex-col gap-gutter-xl">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
         <div>
           <h1 className="font-headline text-headline-lg">Temporal Intelligence ({data.metric_label})</h1>
           <p className="text-body-md text-light-on-surface-variant">
-            Date column: <span className="font-mono">{data.date_column}</span> · Trend: {data.trend.direction} (p={data.trend.p_value}) · Change-point: {data.change_point.timestamp}
+            Date column: <span className="font-mono">{data.date_column}</span> · Trend: {data.trend?.direction ?? 'Not available'} (p={data.trend?.p_value ?? 'Not available'}) · Change-point:{' '}
+            {data.change_point?.timestamp ?? 'Not detected'}
           </p>
         </div>
-        <StatusBadge status={data.forecasting_readiness.status} text={`Forecasting: ${data.forecasting_readiness.status}`} />
+        <StatusBadge status={data.forecasting_readiness?.status} text={`Forecasting: ${data.forecasting_readiness?.status ?? 'Not available'}`} />
       </div>
 
-      <article className="diq-card">
-        <EChartBox option={lineOption} height={340} title="Temporal Series & Rolling Trend" />
-      </article>
+      <TemporalSeriesChart
+        data={prepared.data}
+        title="Temporal Series & Rolling Trend"
+        chartId="temporal-series"
+        datasetId={activeDatasetId}
+        sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/temporal`}
+        description="Observed values, backend rolling mean, and detected change point over time."
+        measurement="Observed metric value per period, with the rolling mean and OLS trend computed by the backend."
+        interpretation="Solid blue is the observed series. Teal is the rolling mean. The dashed vertical line marks the detected change point. Drag the brush handles under the chart to zoom into a time window."
+        importance="Reveals level shifts, trend direction, and seasonality that summary statistics can hide."
+        threshold="Check the forecast readiness badge and the trend p-value before treating the trend as reliable. Short or irregular series can make trend and change-point estimates unstable."
+        height={340}
+      />
     </div>
   );
 };
@@ -357,6 +437,21 @@ export const DiagnosticsPage: React.FC = () => {
   const [metricCol, setMetricCol] = useState('');
   const [dimCol, setDimCol] = useState('');
   const [diagRes, setDiagRes] = useState<any>(null);
+  const [diagError, setDiagError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+
+  const prepared = useMemo(() => {
+    if (!diagRes) return null;
+    try {
+      return {
+        segments: adaptSegmentDrivers(diagRes),
+        numeric: adaptNumericDrivers(diagRes, 8),
+        error: null as string | null,
+      };
+    } catch (error) {
+      return { segments: null, numeric: null, error: errText(error) };
+    }
+  }, [diagRes]);
 
   if (!activeDatasetId) return <HonestStateCard title="Diagnostic Root-Cause" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
   const cols = profQ.data?.modules?.structural?.result?.columns || [];
@@ -366,11 +461,16 @@ export const DiagnosticsPage: React.FC = () => {
   const runDiag = async () => {
     const m = metricCol || numCols[0];
     if (!m) return;
+    setRunning(true);
+    setDiagError(null);
     try {
       const res = await api.runDiagnostics(activeDatasetId, { metric_column: m, dimension_column: dimCol || undefined });
       setDiagRes(res);
     } catch (err: any) {
-      pushToast('error', err.message);
+      setDiagError(err?.message || 'Diagnostic analysis failed.');
+      pushToast('error', err?.message || 'Diagnostic analysis failed.');
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -381,19 +481,28 @@ export const DiagnosticsPage: React.FC = () => {
         <p className="text-body-md text-light-on-surface-variant">Decompose metric variation across segments and numeric drivers without conflating correlation with causation.</p>
       </div>
       <div className="diq-card flex flex-wrap items-center gap-gutter-md">
-        <select value={metricCol || numCols[0] || ''} onChange={(e) => setMetricCol(e.target.value)} className="px-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm">
+        <select value={metricCol || numCols[0] || ''} onChange={(e) => setMetricCol(e.target.value)} aria-label="Metric column" className="px-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm">
           {numCols.map((c: string) => <option key={c} value={c}>Metric: {c}</option>)}
         </select>
-        <select value={dimCol} onChange={(e) => setDimCol(e.target.value)} className="px-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm">
+        <select value={dimCol} onChange={(e) => setDimCol(e.target.value)} aria-label="Segment dimension" className="px-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm">
           <option value="">Auto-select Segment Dimension</option>
           {catCols.map((c: string) => <option key={c} value={c}>Segment: {c}</option>)}
         </select>
-        <button type="button" onClick={runDiag} className="diq-btn-primary">Run Driver Analysis</button>
+        <button type="button" onClick={runDiag} disabled={running} className="diq-btn-primary disabled:opacity-60">
+          {running ? 'Running Driver Analysis...' : 'Run Driver Analysis'}
+        </button>
       </div>
+
+      {diagError && (
+        <div className="diq-card border-light-error text-body-sm" role="alert">
+          <p className="text-light-error">{diagError}</p>
+          <button type="button" onClick={runDiag} className="diq-btn-secondary mt-2">Retry</button>
+        </div>
+      )}
 
       {diagRes && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
-          <article className="lg:col-span-6 diq-card flex flex-col gap-gutter-md">
+          <article className="lg:col-span-5 diq-card flex flex-col gap-gutter-md">
             <h2 className="font-title text-title-md">Epistemic Findings</h2>
             {(diagRes.findings || []).map((f: any, idx: number) => (
               <div key={idx} className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container">
@@ -405,23 +514,44 @@ export const DiagnosticsPage: React.FC = () => {
               </div>
             ))}
           </article>
-          <article className="lg:col-span-6 diq-card">
-            <h2 className="font-title text-title-md mb-2">Segment Mean vs Global Mean ({diagRes.dimension_column})</h2>
-            {diagRes.segment_drivers?.length > 0 ? (
-              <EChartBox
-                option={{
-                  tooltip: { trigger: 'axis' },
-                  xAxis: { type: 'category', data: diagRes.segment_drivers.map((s: any) => s.segment), axisLabel: { rotate: 25 } },
-                  yAxis: { type: 'value' },
-                  series: [{ type: 'bar', data: diagRes.segment_drivers.map((s: any) => s.delta_vs_global_mean), itemStyle: { color: '#0032C7' } }],
-                }}
-                height={260}
-                title="Segment Drivers"
-              />
+          <div className="lg:col-span-7 flex flex-col gap-gutter-lg min-w-0">
+            {prepared?.error ? (
+              <div className="diq-card text-body-sm text-light-error" role="alert">Driver chart data could not be read: {prepared.error}</div>
             ) : (
-              <p className="text-body-sm text-light-on-surface-variant">No segment breakdown available.</p>
+              <>
+                <HorizontalBarChart
+                  data={prepared?.segments ?? { bars: [], valueLabel: 'Difference from global mean' }}
+                  title={`Segment Mean vs Global Mean (${diagRes.dimension_column ?? 'segment'})`}
+                  chartId="diagnostic-segment-drivers"
+                  datasetId={`${activeDatasetId}:${metricCol || numCols[0] || ''}:${dimCol || 'auto'}`}
+                  sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/diagnostics`}
+                  description="Difference between each segment mean and the overall global mean for the selected metric."
+                  measurement={`Segment mean of ${metricCol || numCols[0]} minus the global mean.`}
+                  interpretation="Bars to the right of the zero line are above the global mean; bars to the left are below. Hover or focus a bar for count, share, and segment sum."
+                  importance="Identifies which segments pull the metric up or down the most."
+                  threshold="Segment differences are descriptive, not causal. Check segment counts and the epistemic findings before acting."
+                  sortable
+                  emptyMessage="No segment breakdown is available for the selected dimension."
+                  height={220}
+                />
+                <HorizontalBarChart
+                  data={prepared?.numeric ?? { bars: [], valueLabel: 'Pearson correlation with metric' }}
+                  title="Numeric Drivers (Pearson r with Metric)"
+                  chartId="diagnostic-numeric-drivers"
+                  datasetId={`${activeDatasetId}:${metricCol || numCols[0] || ''}:${dimCol || 'auto'}`}
+                  sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/diagnostics`}
+                  description="Pearson correlation between each numeric feature and the selected metric."
+                  measurement={`Pearson correlation coefficient r between each numeric column and ${metricCol || numCols[0]}.`}
+                  interpretation="Values near +1 or −1 indicate a stronger linear association. The dashed line marks r = 0 (no linear association)."
+                  importance="Highlights linear candidate drivers for deeper investigation."
+                  threshold="Correlation does not prove causation, and non-linear relationships can have r near zero. Check sample size and the epistemic findings."
+                  sortable
+                  emptyMessage="No numeric driver correlations are available."
+                  height={220}
+                />
+              </>
             )}
-          </article>
+          </div>
         </section>
       )}
     </div>
