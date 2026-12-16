@@ -4,7 +4,7 @@
 
 DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive modeling, and prescriptive decision engineering platform. The backend uses **FastAPI**, **DuckDB**, **Scikit-learn / XGBoost**, and **SciPy**. The frontend uses **Next.js 16 App Router**, **TypeScript**, **Recharts**, and the **DecisionIQ Precision** design system.
 
-Phase 2 migrated the frontend from React + Vite to Next.js. Apache ECharts remains temporarily for the existing charts and is scheduled for removal in Phase 3. The Python engines and the `/api/v1` contract are unchanged.
+Phase 2 migrated the frontend from React + Vite to Next.js. Phase 3 replaced the legacy ECharts charts with Recharts and native SVG/HTML components, removed Apache ECharts from the repository, added a reusable visualization layer, and added additive canonical analytical contracts for CSV/JSON export and BI readiness (Grafana OSS / Apache Superset). The Python engines and the existing `/api/v1` contract remain backward compatible.
 
 ---
 
@@ -111,27 +111,46 @@ Measured locally on Windows 11 (16 GB RAM, CPU-only):
 pytest tests -v
 ```
 
-Latest verified run: **202 passed, 0 failed**.
+Latest verified run: **211 passed, 0 failed** (Phase 3).
 
 ### Frontend
 
 ```powershell
 cd frontend-next
+npm run lint
 npm run typecheck
+npm test
 npm run build
 npm run test:routes
 ```
 
+- `npm run lint` runs ESLint with TypeScript and React Hooks rules.
 - `npm run typecheck` runs `next typegen` and `tsc --noEmit`.
+- `npm test` runs Vitest component, adapter, contract, and registry tests.
 - `npm run build` writes the static export to `frontend-next/out`.
 - `npm run test:routes` checks the 24 routes and the absence of Vite-only environment access.
 
-The Phase 2 test log is in `docs/phase-2-report.md`.
+### Phase 3 verification
+
+```powershell
+.venv/Scripts/python.exe scripts/verify_phase3_numerical_parity.py
+.venv/Scripts/python.exe scripts/benchmark_visualization.py
+```
+
+- Numerical parity: 11 checks passed against the live API.
+- Performance benchmark: 10k, 100k, and 500k synthetic rows. At 500k rows: numeric inspect 375 ms / 15 bins / 3.4 KB, preview page 217 ms, profiling 8.3 s, temporal 766 ms / 180 points.
+
+The Phase 2 test log is in `docs/phase-2-report.md`. The Phase 3 test log and limitations are in `docs/phase-3-verification-report.md`.
 
 ---
 
 ## Documentation
 
+- [Phase 3 Verification Report](docs/phase-3-verification-report.md)
+- [Phase 3 Visualization Migration](docs/phase-3-visualization-migration.md)
+- [Visualization Architecture](docs/visualization-architecture.md)
+- [Analytical Data Contracts](docs/analytical-data-contracts.md)
+- [BI Integration Readiness](docs/bi-integration-readiness.md)
 - [Phase 2 Report](docs/phase-2-report.md)
 - [Dependency Inventory](docs/dependency-inventory.md)
 - [Architecture Audit](docs/architecture-audit.md)
@@ -152,10 +171,11 @@ The Phase 2 test log is in `docs/phase-2-report.md`.
 
 ---
 
-## Phase 2 Scope Notes
+## Phase 3 Scope Notes
 
 - No Power BI, Entra ID, Power BI Embedded, Grafana Cloud, Grafana Enterprise, or commercial Superset hosting.
 - No mandatory paid LLM API. The AI Analyst works in deterministic mode without a key.
-- Grafana OSS and Apache Superset are optional extension points only. No integration is implemented.
-- The legacy `frontend/` app remains as a rollback path.
-- The legacy `dashboard/` still embeds ECharts. Its fate is Phase 3 decision D3.
+- Grafana OSS and Apache Superset are optional extension points only. No connector is deployed. Canonical entities, catalog/schema endpoints, and CSV/JSON exports are ready; see `docs/bi-integration-readiness.md`.
+- Apache ECharts is removed. The legacy `frontend/` Vite app, legacy `dashboard/`, and `scripts/build_dashboard.py` were retired (decision D3); rollback is through git history.
+- Chart PNG export was retired and replaced by CSV/JSON export, fullscreen view, and paginated data tables.
+- Phase 4 has not started.

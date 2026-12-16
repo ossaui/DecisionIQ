@@ -206,32 +206,31 @@ This is the ECharts replacement checklist. Each row must render with the same da
 
 | ID | Chart | Page | Current type | Interaction | Migrated |
 |---|---|---|---|---|---|
-| C01 | Data quality dimensions | Overview | Horizontal bar | Tooltip | ☐ |
-| C02 | Column distribution | Explorer | Bar | Tooltip, rotated labels | ☐ |
-| C03 | Pearson correlation heatmap | Relationships | Heatmap | Tooltip, click opens context drawer | ☐ |
-| C04 | Feature relationship network | Relationships | Force-directed graph | Tooltip, roam, node labels | ☐ |
-| C05 | Temporal series + rolling mean | Temporal | Line (2 series) | Tooltip, legend, zoom | ☐ |
-| C06 | Segment drivers | Diagnostics | Bar | Tooltip, rotated labels | ☐ |
-| C07 | Feature importance | ML Studio | Horizontal bar | Tooltip | ☐ |
-| C08 | ROC curve | ML Studio | Line (2 series) | Tooltip | ☐ |
-| C09 | Actual vs predicted | ML Studio | Scatter | Tooltip | ☐ |
-| C10 | PCA clusters | ML Studio | Scatter | Tooltip, color by cluster | ☐ |
-| C11 | Forecast with intervals | Forecasting | Line (4 series) | Tooltip, legend | ☐ |
-| C12 | Permutation importance | Explainability | Horizontal bar | Tooltip | ☐ |
-| C13 | Sensitivity tornado | Decision Studio | Horizontal bar | Tooltip | ☐ |
-| C14 | LP allocation | Decision Studio | Bar (2 series) | Tooltip, legend | ☐ |
-| C15 | Chart PNG export | All EChartBox charts | Canvas export | Button downloads PNG | ☐ |
+| C01 | Data quality dimensions | Overview / Quality | `HorizontalBarChart` (HTML/CSS) | Tooltip, sort, reference line, table, CSV/JSON, fullscreen | ☑ (migrated; jsdom checked, visual review pending) |
+| C02 | Column distribution | Explorer | `HistogramChart` / `HorizontalBarChart` | Tooltip, bin metadata, table, CSV/JSON, fullscreen | ☑ (migrated; box plot added) |
+| C03 | Pearson correlation heatmap | Relationships | `CorrelationHeatmap` (HTML/CSS) | Tooltip, click opens context drawer with evidence text, column filter, table, CSV/JSON | ☑ (migrated) |
+| C04 | Feature relationship network | Relationships | `RelationshipNetworkChart` (native SVG) | Node/edge tooltip, pan, wheel zoom, zoom buttons, reset, table | ☑ (migrated) |
+| C05 | Temporal series + rolling mean | Temporal | `TemporalSeriesChart` (Recharts) | Tooltip, legend, brush zoom, change point, sampling note | ☑ (migrated) |
+| C06 | Segment drivers | Diagnostics | `HorizontalBarChart` (HTML/CSS) | Tooltip, sort, reference line, table, CSV/JSON | ☑ (migrated) |
+| C07 | Feature importance | ML Studio | `HorizontalBarChart` (HTML/CSS) | Tooltip, sort, table, CSV/JSON | ☑ (migrated) |
+| C08 | ROC curve | ML Studio | `RocCurveChart` (Recharts) | Tooltip, legend, AUC/threshold notes, table | ☑ (migrated) |
+| C09 | Actual vs predicted | ML Studio | `ScatterPlot` (Recharts) | Tooltip, identity line, sampling note, table | ☑ (migrated) |
+| C10 | PCA clusters | ML Studio | `ScatterPlot` (Recharts) | Tooltip, cluster colors and marker shapes, table | ☑ (migrated) |
+| C11 | Forecast with intervals | Forecasting | `ForecastChart` (Recharts) | Tooltip, 80%/95% bands, legend, table, CSV/JSON | ☑ (migrated) |
+| C12 | Permutation importance | Explainability | `HorizontalBarChart` with error bars | Tooltip, sort, table, CSV/JSON | ☑ (migrated) |
+| C13 | Sensitivity tornado | Decision Studio | `SensitivityTornado` (HTML/CSS) | Tooltip, proposed-outcome marker, table, CSV/JSON | ☑ (migrated) |
+| C14 | LP allocation | Decision Studio | `AllocationComparisonChart` (Recharts) | Tooltip, legend, table, CSV/JSON | ☑ (migrated) |
+| C15 | Chart PNG export | All charts | Retired with ECharts | Replaced by CSV/JSON export, data table, and fullscreen in `ChartContainer` | ☑ (removed and documented) |
 
 **Chart acceptance:**
 
-- [ ] Each chart renders with the manufacturing demo dataset.
-- [ ] Each chart renders with a dataset that has no numeric columns (honest state, no crash).
-- [ ] Charts resize with the container.
-- [ ] Charts render in light and dark themes.
-- [ ] The heatmap click passes the same evidence text to the context drawer.
-- [ ] The network handles zero edges with an honest state.
-- [ ] The forecast chart handles a not-applicable response.
-- [ ] PNG export works, or its removal is approved and documented.
+- [x] Each chart is wired to adapted backend data and the production build passes.
+- [x] Adapters reject malformed data and charts render honest empty states where covered by jsdom tests.
+- [x] Charts use responsive containers and CSS-variable theme colors.
+- [x] The heatmap click passes the evidence text to the context drawer (code path present).
+- [x] The network shows an honest state with zero edges; the forecast shows a not-applicable state.
+- [x] PNG export removal is documented in `docs/phase-3-visualization-migration.md`.
+- [ ] Manual browser side-by-side review with the manufacturing demo dataset and light/dark themes has not been run.
 
 ---
 
@@ -239,14 +238,14 @@ This is the ECharts replacement checklist. Each row must render with the same da
 
 | ID | Behavior | Current | Evidence | Migrated |
 |---|---|---|---|---|
-| L01 | Static "Intelligence Studio" page | Exists | `dashboard/index.html` (generated) | ☐ |
-| L02 | Build script from profiling reports | Exists | `scripts/build_dashboard.py` | ☐ |
-| L03 | Embedded ECharts bundle | Exists | `dashboard/assets/echarts.min.js` | ☐ |
-| L04 | Bar, pie, boxplot, line, heatmap charts | Exists | `dashboard/assets/studio.js` | ☐ |
-| L05 | Embedded Lucide icons | Exists | `dashboard/assets/lucide.min.js` | ☐ |
-| L06 | Offline single-file output | Exists | `scripts/build_dashboard.py` | ☐ |
+| L01 | Static "Intelligence Studio" page | Retired (D3) | `dashboard/` deleted; git history only | ☑ |
+| L02 | Build script from profiling reports | Retired (D3) | `scripts/build_dashboard.py` deleted; git history only | ☑ |
+| L03 | Embedded ECharts bundle | Removed | `dashboard/assets/echarts.min.js` deleted | ☑ |
+| L04 | Bar, pie, boxplot, line, heatmap charts | Retired | `dashboard/assets/studio.js` deleted | ☑ |
+| L05 | Embedded Lucide icons | Retired | `dashboard/assets/lucide.min.js` deleted | ☑ |
+| L06 | Offline single-file output | Retired | Builder deleted; the Next.js static export is the single UI | ☑ |
 
-**Decision required:** rebuild with the new chart library, retire the dashboard, or archive it. Record the decision in `docs/migration-plan.md` (D3).
+**Decision D3 executed:** retire the legacy dashboard and the legacy Vite app instead of maintaining a second ECharts stack. Rollback is through git history. See `docs/phase-3-visualization-migration.md`.
 
 ---
 
@@ -372,3 +371,24 @@ Phase 2 ported the frontend to Next.js. The backend was not changed. The table b
 - Run Docker and CI.
 
 See `docs/phase-2-report.md` for the full report.
+
+---
+
+## 12. Phase 3 verification (2026-12-16)
+
+| Area | Phase 3 status | Evidence |
+|---|---|---|
+| C01–C14 charts | **Replaced** | Migrated to Recharts or native SVG/HTML components. Adapter and component tests passed. Browser visual review is still pending. |
+| C15 PNG export | **Removed and documented** | Replaced by CSV/JSON export, fullscreen, and paginated data tables. |
+| Added charts C16–C21 | **Implemented** | Box plot, missingness bars, validation bars, numeric drivers, local contributions, perturbation stress tests. |
+| L01–L06 legacy dashboard and old Vite app | **Retired (D3)** | `dashboard/`, `frontend/`, and `scripts/build_dashboard.py` deleted. |
+| Apache ECharts | **Removed** | Absent from `frontend-next/package.json`, lockfile, and runtime source; test guard passed. |
+| Canonical analytical contract | **Added** | 12 entities, catalog/schema/entity endpoints, JSON/CSV export, Pydantic and TS validation. |
+| Numerical parity | **Verified** | 11 checks passed against live API; 120 Pearson pairs exact, 162 descriptive values exact. |
+| Large dataset behavior | **Verified** | 10k/100k/500k synthetic benchmark plus 525,461-row retail probe; bounded bins, categories, preview rows, and temporal points. |
+| Backend regression | **Verified** | `pytest tests -q` -> 211 passed. |
+| Frontend lint/typecheck/tests/build/routes | **Verified** | Lint 0 errors, typecheck passed, 27 Vitest tests passed, build 27 static routes, 2 route tests passed. |
+| Manual browser review (light/dark, all pages) | **Open** | Not done in Phase 3. |
+| BI connector deployment | **Not in scope** | Grafana OSS / Apache Superset readiness documented only. |
+
+Full details and limitations: `docs/phase-3-verification-report.md`.

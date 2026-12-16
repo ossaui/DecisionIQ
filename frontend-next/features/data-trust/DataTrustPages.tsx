@@ -1,8 +1,9 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { EChartBox } from '@/components/charts/EChartBox';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { HorizontalBarChart } from '@/components/visualizations/statistical/HorizontalBarChart';
+import { adaptQualityBars, adaptValidationBars } from '@/lib/visualizations/adapters';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
 
@@ -15,8 +16,15 @@ export const QualityPage: React.FC = () => {
   });
 
   if (!activeDatasetId) return <HonestStateCard title="Data Quality" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
+  if (q.isError) return <HonestStateCard title="Data Quality" status="error" reason={`Could not load quality: ${q.error instanceof Error ? q.error.message : 'request failed'}`} actionLabel="Retry" onAction={() => q.refetch()} />;
   const data = q.data;
   if (!data) return <div className="diq-card">Loading 7-dimension quality assessment...</div>;
+  let chart: { data: ReturnType<typeof adaptQualityBars> | null; error: string | null };
+  try {
+    chart = { data: adaptQualityBars(data), error: null };
+  } catch (error) {
+    chart = { data: null, error: error instanceof Error ? error.message : 'Quality data could not be read.' };
+  }
 
   return (
     <div className="flex flex-col gap-gutter-xl">
@@ -30,6 +38,22 @@ export const QualityPage: React.FC = () => {
           <StatusBadge status={(data.overall_measured_quality_score ?? 0) >= 85 ? 'passed' : 'warning'} text={`Grade ${data.quality_grade}`} />
         </div>
       </section>
+
+      <HorizontalBarChart
+        data={chart.data ?? { bars: [], valueLabel: 'Quality score', unit: 'percent' }}
+        title="Quality Scores by Dimension"
+        chartId="quality-dimensions"
+        datasetId={`${activeDatasetId}:${activeVersionId ?? 'active'}`}
+        sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/quality`}
+        description="Measured structural quality scores and inferred accuracy proxies."
+        measurement="Score from 0 to 100% for each of the seven quality dimensions."
+        interpretation="The dashed line marks the 90% target. Amber bars are inferred proxies. Hover or focus a bar to read the evidence."
+        importance="Identifies strengths and weak points before analysis or modeling."
+        threshold="Scores below 90% need review; inferred proxies are flags, not measured facts."
+        error={chart.error}
+        sortable
+        height={220}
+      />
 
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg">
         {(data.dimensions || []).map((d: any) => (
@@ -66,7 +90,6 @@ export const ContractsPage: React.FC = () => {
   });
 
   const [draftContract, setDraftContract] = useState<any>(null);
-  const [excRuleId, setExcRuleId] = useState('');
   const [excCol, setExcCol] = useState('Description');
   const [excPattern, setExcPattern] = useState('damag|missing|lost|broken|charity|adjust');
   const [excJust, setExcJust] = useState('Verified warehouse stock adjustment / write-off event');
@@ -109,6 +132,14 @@ export const ContractsPage: React.FC = () => {
   const br = valQ.data?.business_rules;
   const schema = valQ.data?.schema;
   const constraints = valQ.data?.constraints;
+  let validationChart: { data: ReturnType<typeof adaptValidationBars> | null; error: string | null } = { data: null, error: null };
+  if (valQ.data) {
+    try {
+      validationChart = { data: adaptValidationBars(valQ.data), error: null };
+    } catch (error) {
+      validationChart = { data: null, error: error instanceof Error ? error.message : 'Validation data could not be read.' };
+    }
+  }
 
   return (
     <div className="flex flex-col gap-gutter-xl">
@@ -153,6 +184,23 @@ export const ContractsPage: React.FC = () => {
           <div className="text-body-sm text-light-on-surface-variant mt-1">{br?.exceptions?.length ?? 0} active exception(s)</div>
         </article>
       </section>
+
+      <HorizontalBarChart
+        data={validationChart.data ?? { bars: [], valueLabel: 'Affected rows', unit: 'rows' }}
+        title="Validation Flags by Layer"
+        chartId="validation-flag-counts"
+        datasetId={`${activeDatasetId}:${activeVersionId ?? 'active'}`}
+        sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/validation`}
+        description="Rows flagged by schema, constraint, and contextual business-rule validation."
+        measurement="Number of affected rows for each validation layer or business rule, as counted by the backend."
+        interpretation="Longer bars mean more rows are flagged. Business-rule bars are colored by severity. Hover or focus a bar for the rule impact and exception count."
+        importance="Shows where data contract violations concentrate so remediation can be prioritized."
+        threshold="Flagged rows are not automatically invalid; contextual rules may reflect legitimate business events. Review exceptions before cleaning."
+        error={validationChart.error}
+        emptyMessage={valQ.isLoading ? 'Loading validation report...' : 'No validation counts are available.'}
+        sortable
+        height={200}
+      />
 
       {/* Contextual Validation Triage & Subgroup Dispositions */}
       {br && (br.issues?.length > 0 || br.contextual_events?.length > 0) && (
@@ -413,7 +461,6 @@ export const ConsistencyPage: React.FC = () => {
   };
 
   const data = consQ.data;
-  const colsList = activeDataset?.versions?.[0] ? Object.keys(consQ.data?.summary || {}) : [];
 
   return (
     <div className="flex flex-col gap-gutter-xl">

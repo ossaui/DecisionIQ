@@ -1,11 +1,26 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
-import { EChartBox } from '@/components/charts/EChartBox';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { adaptBoxPlot, adaptHistogram } from '@/lib/visualizations/adapters';
+import { buildCsv } from '@/lib/visualizations/formatters';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
+
+const HistogramChart = dynamic(() => import('@/components/visualizations/statistical/HistogramChart').then((mod) => mod.HistogramChart), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[270px] w-full" aria-hidden="true" />,
+});
+const BoxPlot = dynamic(() => import('@/components/visualizations/statistical/BoxPlot').then((mod) => mod.BoxPlot), {
+  ssr: false,
+  loading: () => <div className="diq-skeleton h-[170px] w-full" aria-hidden="true" />,
+});
+
+function errText(error: unknown): string {
+  return error instanceof Error ? error.message : 'The server response could not be read.';
+}
 
 export const ExplorerPage: React.FC = () => {
   const { activeDatasetId, activeDataset, activeVersionId, globalSearch, setPage } = useWorkspace();
@@ -25,7 +40,7 @@ export const ExplorerPage: React.FC = () => {
     enabled: !!activeDatasetId,
   });
 
-  const columnsMeta = profilingQ.data?.modules?.structural?.result?.columns || [];
+  const columnsMeta = useMemo(() => profilingQ.data?.modules?.structural?.result?.columns || [], [profilingQ.data]);
   const statCols = profilingQ.data?.modules?.statistical?.result?.columns || [];
   const outlierCols = profilingQ.data?.modules?.outliers?.result?.columns || [];
 
@@ -39,6 +54,10 @@ export const ExplorerPage: React.FC = () => {
       setSelectedCol(filteredColumnList[0].column_name);
     }
   }, [filteredColumnList, selectedCol]);
+
+  useEffect(() => {
+    setPageIdx(1);
+  }, [activeDatasetId, activeVersionId]);
 
   const inspectQ = useQuery({
     queryKey: ['inspect', activeDatasetId, selectedCol, activeVersionId],
@@ -63,8 +82,8 @@ export const ExplorerPage: React.FC = () => {
   });
 
   const gridRows = gridQ.data?.rows || [];
-  const gridCols = gridQ.data?.columns || [];
-  const colHelper = createColumnHelper<Record<string, any>>();
+  const gridCols = useMemo(() => gridQ.data?.columns || [], [gridQ.data]);
+  const colHelper = useMemo(() => createColumnHelper<Record<string, any>>(), []);
   const tableColumns = useMemo(
     () =>
       gridCols.map((c: string) =>
@@ -100,40 +119,38 @@ export const ExplorerPage: React.FC = () => {
 
   const table = useReactTable({ data: gridRows, columns: tableColumns, getCoreRowModel: getCoreRowModel() });
 
+  const insp: any = inspectQ.data;
+  const statMatch = statCols.find((c: any) => c.column_name === selectedCol);
+  const outMatch = outlierCols.find((c: any) => c.column_name === selectedCol);
+
+  const prepared = useMemo(() => {
+    if (!insp) return null;
+    try {
+      return {
+        histogram: adaptHistogram(insp, selectedCol ?? undefined),
+        box: adaptBoxPlot(insp, outMatch, selectedCol ?? undefined),
+        error: null as string | null,
+      };
+    } catch (error) {
+      return { histogram: null, box: null, error: errText(error) };
+    }
+  }, [insp, selectedCol, outMatch]);
+
   if (!activeDatasetId) {
     return <HonestStateCard title="Dataset Explorer" status="not_applicable" reason="Upload or select a dataset first." actionLabel="Go to Datasets" onAction={() => setPage('datasets')} />;
   }
 
-  const insp = inspectQ.data;
-  const statMatch = statCols.find((c: any) => c.column_name === selectedCol);
-  const outMatch = outlierCols.find((c: any) => c.column_name === selectedCol);
-
-  const histOption = insp?.distribution
-    ? {
-        tooltip: { trigger: 'axis' },
-        grid: { left: 48, right: 16, top: 20, bottom: 56 },
-        xAxis: { type: 'category', data: insp.distribution.map((b: any) => b.bin), axisLabel: { rotate: 28, fontSize: 11 } },
-        yAxis: { type: 'value' },
-        series: [
-          {
-            type: 'bar',
-            data: insp.distribution.map((b: any) => b.count),
-            itemStyle: { color: '#0032C7', borderRadius: [4, 4, 0, 0] },
-          },
-        ],
-      }
-    : null;
-
   const exportVisibleCsv = () => {
     if (!gridRows.length) return;
-    const headers = gridCols;
-    const lines = [headers.join(','), ...gridRows.map((r: any) => headers.map((h: string) => JSON.stringify(r[h] ?? '')).join(','))];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob([buildCsv(gridRows, gridCols)], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${activeDataset?.name || 'dataset'}_filtered_page${pageIdx}.csv`;
     a.click();
+    URL.revokeObjectURL(a.href);
   };
+
+  const datasetKey = `${activeDatasetId}:${activeVersionId ?? 'active'}:${selectedCol ?? 'none'}`;
 
   return (
     <div className="flex flex-col gap-gutter-xl">
@@ -174,6 +191,13 @@ export const ExplorerPage: React.FC = () => {
         </div>
       </section>
 
+      {profilingQ.isError && (
+        <div role="alert" className="diq-card text-body-sm text-light-error flex items-center justify-between gap-2">
+          <span>Could not load column metadata: {errText(profilingQ.error)}</span>
+          <button type="button" onClick={() => profilingQ.refetch()} className="diq-btn-secondary py-1 px-2.5 text-label-sm">Retry</button>
+        </div>
+      )}
+
       {tab === 'visual' ? (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
           {/* Left Column Selector (3 cols) */}
@@ -208,24 +232,69 @@ export const ExplorerPage: React.FC = () => {
           </aside>
 
           {/* Main Visual Stage (6 cols) */}
-          <div className="lg:col-span-6 flex flex-col gap-gutter-xl">
+          <div className="lg:col-span-6 flex flex-col gap-gutter-xl min-w-0">
             <article className="diq-card flex flex-col gap-gutter-md">
               <header className="flex items-start justify-between gap-2">
                 <div>
                   <h2 className="font-headline text-headline-md">{selectedCol || 'Select Column'} Distribution</h2>
                   <p className="text-body-sm text-light-on-surface-variant">
-                    {insp?.semantic ? `Semantic role: ${insp.semantic.effective_semantic_type} (${Math.round(insp.semantic.confidence * 100)}% confidence)` : 'Loading distribution...'}
+                    {insp?.semantic ? `Semantic role: ${insp.semantic.effective_semantic_type} (${Math.round(insp.semantic.confidence * 100)}% confidence)` : inspectQ.isError ? 'Inspection failed.' : 'Loading distribution...'}
                   </p>
                 </div>
                 {insp && <span className="diq-pill bg-light-surface-container text-light-primary font-mono tabular-nums">n = {insp.row_count.toLocaleString()}</span>}
               </header>
 
-              {histOption ? (
-                <EChartBox option={histOption} height={270} title={`${selectedCol} distribution`} />
+              {inspectQ.isError ? (
+                <div role="alert" className="flex items-center justify-between gap-2 text-body-sm text-light-error">
+                  <span>Could not inspect this column: {errText(inspectQ.error)}</span>
+                  <button type="button" onClick={() => inspectQ.refetch()} className="diq-btn-secondary py-1 px-2.5 text-label-sm">Retry</button>
+                </div>
+              ) : prepared?.error ? (
+                <div role="alert" className="text-body-sm text-light-error">Distribution data could not be read: {prepared.error}</div>
+              ) : prepared?.histogram ? (
+                <HistogramChart
+                  data={prepared.histogram}
+                  title={`${selectedCol} distribution`}
+                  chartId="explorer-histogram"
+                  datasetId={datasetKey}
+                  sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/inspect`}
+                  description={
+                    prepared.histogram.kind === 'categorical'
+                      ? 'Frequency of the most common categories, as counted by the backend.'
+                      : 'Equal-width histogram of numeric values, with bin edges computed by the backend.'
+                  }
+                  measurement={
+                    prepared.histogram.kind === 'categorical'
+                      ? 'Number of rows in each category. The top categories are shown; the rest are grouped as Other.'
+                      : 'Number of finite numeric observations in each equal-width bin.'
+                  }
+                  interpretation="Bar height is the row count per bin or category. Hover a bar for exact counts and the share of non-null values. Use Data table for every bin edge and count."
+                  importance="Shows the shape of the distribution: skew, gaps, spikes, and the range where most values sit."
+                  threshold="Check missing rows, the compaction of extreme values, and any truncated categories before drawing conclusions."
+                  height={270}
+                />
               ) : (
-                <div className="h-56 flex items-center justify-center text-body-sm text-light-on-surface-variant">No chartable bins available.</div>
+                <div className="h-56 flex items-center justify-center text-body-sm text-light-on-surface-variant">
+                  {inspectQ.isFetching ? 'Loading distribution...' : 'No chartable bins available.'}
+                </div>
               )}
             </article>
+
+            {prepared?.box && (
+              <BoxPlot
+                data={prepared.box}
+                title="Quantiles, Dispersion & Outliers"
+                chartId="explorer-boxplot"
+                datasetId={datasetKey}
+                sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/inspect`}
+                description="Quartiles, median, mean, and observed range for the selected numeric column."
+                measurement="Position of the minimum, P25, median, P75, maximum, and mean on the column's numeric scale."
+                interpretation="The box spans P25 to P75 (the interquartile range). The thick vertical line is the median. The diamond is the mean. Dashed whiskers reach the observed minimum and maximum."
+                importance="Highlights dispersion and asymmetry, and shows whether the mean and median differ."
+                threshold="Outlier counts come from the backend detectors listed under the plot. Whiskers show the full observed range, not a trimmed range."
+                height={170}
+              />
+            )}
 
             {insp?.quantiles && Object.keys(insp.quantiles).length > 0 && (
               <div className="diq-card flex flex-col gap-gutter-md">
@@ -252,7 +321,7 @@ export const ExplorerPage: React.FC = () => {
                       }`}
                     >
                       <div className="font-label text-label-md">{lbl}</div>
-                      <div className="font-mono text-mono-md tabular-nums mt-1">{Number(v).toLocaleString()}</div>
+                      <div className="font-mono text-mono-md tabular-nums mt-1">{v === null || v === undefined ? 'Not available' : Number(v).toLocaleString()}</div>
                     </div>
                   ))}
                 </div>
@@ -342,13 +411,20 @@ export const ExplorerPage: React.FC = () => {
             </div>
             <div className="flex items-center gap-2">
               <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                {gridQ.data ? `${gridQ.data.filtered_rows.toLocaleString()} matching rows` : 'Loading...'}
+                {gridQ.data ? `${gridQ.data.filtered_rows.toLocaleString()} matching rows` : gridQ.isError ? 'Load failed' : 'Loading...'}
               </span>
-              <button type="button" onClick={exportVisibleCsv} className="diq-btn-secondary py-1.5 px-3 text-label-md">
+              <button type="button" onClick={exportVisibleCsv} disabled={!gridRows.length} className="diq-btn-secondary py-1.5 px-3 text-label-md disabled:opacity-50">
                 Export Page CSV
               </button>
             </div>
           </div>
+
+          {gridQ.isError && (
+            <div role="alert" className="flex items-center justify-between gap-2 text-body-sm text-light-error">
+              <span>Could not load rows: {errText(gridQ.error)}</span>
+              <button type="button" onClick={() => gridQ.refetch()} className="diq-btn-secondary py-1 px-2.5 text-label-sm">Retry</button>
+            </div>
+          )}
 
           <div className="overflow-x-auto border border-light-outline-variant dark:border-dark-outline-variant rounded">
             <table className="w-full text-left border-collapse">
@@ -364,15 +440,25 @@ export const ExplorerPage: React.FC = () => {
                 ))}
               </thead>
               <tbody className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
-                {table.getRowModel().rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container">
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-3 py-2 whitespace-nowrap">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
+                {gridQ.isLoading ? (
+                  <tr>
+                    <td colSpan={Math.max(1, gridCols.length)} className="px-3 py-6 text-body-sm text-light-on-surface-variant">Loading rows...</td>
                   </tr>
-                ))}
+                ) : table.getRowModel().rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={Math.max(1, gridCols.length)} className="px-3 py-6 text-body-sm text-light-on-surface-variant">No rows match the current filters.</td>
+                  </tr>
+                ) : (
+                  table.getRowModel().rows.map((row) => (
+                    <tr key={row.id} className="hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container">
+                      {row.getVisibleCells().map((cell) => (
+                        <td key={cell.id} className="px-3 py-2 whitespace-nowrap">
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -398,7 +484,7 @@ export const ExplorerPage: React.FC = () => {
                 type="button"
                 disabled={pageIdx <= 1}
                 onClick={() => setPageIdx((p) => Math.max(1, p - 1))}
-                className="diq-btn-secondary py-1 px-3 text-label-md"
+                className="diq-btn-secondary py-1 px-3 text-label-md disabled:opacity-50"
               >
                 Prev
               </button>
@@ -409,7 +495,7 @@ export const ExplorerPage: React.FC = () => {
                 type="button"
                 disabled={pageIdx >= (gridQ.data?.total_pages ?? 1)}
                 onClick={() => setPageIdx((p) => p + 1)}
-                className="diq-btn-secondary py-1 px-3 text-label-md"
+                className="diq-btn-secondary py-1 px-3 text-label-md disabled:opacity-50"
               >
                 Next
               </button>

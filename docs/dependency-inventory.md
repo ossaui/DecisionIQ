@@ -1,7 +1,7 @@
 # DecisionIQ — Free and Open-Source Dependency Inventory
 
-**Date:** 2026-12-15
-**Scope:** Phase 2 Next.js frontend and the existing FastAPI backend.
+**Date:** 2026-12-16
+**Scope:** Phase 3 Next.js frontend (Recharts, native SVG/HTML visualizations) and the FastAPI backend.
 **Rule:** No mandatory license, subscription, or API cost. No paid production library.
 
 > License names are the ones declared by each project. Check the upstream license file before redistribution. This inventory is not legal advice.
@@ -17,19 +17,33 @@
 | `react-dom` | 19.2.0 | MIT | DOM renderer | None |
 | `@tanstack/react-query` | 5.108.7 | MIT | Server state and caching | None |
 | `@tanstack/react-table` | 8.21.3 | MIT | Explorer data grid | None |
-| `recharts` | 3.11.3 | MIT | Native charts (Phase 2 quality chart) | None |
-| `echarts` | 5.6.0 | Apache-2.0 | Temporary chart compatibility | None. Remove in Phase 3. |
-| `tailwindcss` | 3.4.16 | MIT | Styling | None |
+| `recharts` | 3.11.3 | MIT | Conventional charts: histogram, temporal, forecast, ROC, scatter, grouped allocation bars | None |
+| `tailwindcss` | 3.4.16 | MIT | Styling and custom visualization CSS variables | None |
 | `postcss` | 8.4.49 | MIT | CSS pipeline | None |
 | `autoprefixer` | 10.4.20 | MIT | CSS prefixes | None |
+
+### Frontend development and test packages
+
+| Package | Version | License | Purpose | Paid requirement |
+|---|---:|---|---|---|
 | `typescript` | 5.6.2 | Apache-2.0 | Type checking | None |
 | `@types/node` | 22.x | MIT | Node types | None |
 | `@types/react` | 19.x | MIT | React types | None |
 | `@types/react-dom` | 19.x | MIT | React DOM types | None |
+| `eslint` | 10.17.0 | MIT | Linting | None |
+| `@eslint/js` | 10.0.1 | MIT | ESLint recommended rules | None |
+| `typescript-eslint` | 8.76.0 | MIT | TypeScript ESLint rules | None |
+| `eslint-plugin-react-hooks` | 7.1.1 | MIT | React Hooks rules | None |
+| `globals` | 17.15.0 | MIT | Global variable definitions | None |
+| `vitest` | 5.1.2 | MIT | Unit and component test runner | None |
+| `jsdom` | 31.3.0 | MIT | Browser-like test environment | None |
+| `@testing-library/react` | 16.3.3 | MIT | Component interaction tests | None |
+| `@testing-library/jest-dom` | 8.0.0 | MIT | DOM matchers | None |
+| `@testing-library/user-event` | 14.6.15 | MIT | User interaction simulation | None |
 
-**Removed from the old frontend:** `lucide-react` was not carried over. The app uses Material Symbols from Google Fonts, as before.
+**Removed in Phase 3:** `echarts` 5.6.0 (and its dependencies) was uninstalled from `frontend-next`. The legacy Vite app (`frontend/`), `lucide-react`, the legacy `dashboard/`, and the bundled ECharts 5.6.1 file were removed with the retired folders.
 
-**Temporary:** ECharts is Apache-2.0 and free, but it is not the target stack. Phase 3 removes it.
+**Native visualizations:** horizontal bars, correlation heatmap, box plot, relationship network, sensitivity tornado, and similar charts use browser SVG/HTML/CSS with no chart library. Recharts is used only for conventional cartesian charts.
 
 ---
 
@@ -66,8 +80,8 @@
 
 | Service | Edition | License | Paid requirement | Phase 2 status |
 |---|---|---|---|---|
-| Grafana | OSS | AGPL-3.0 | None for the OSS edition | Extension point only |
-| Apache Superset | Apache Superset | Apache-2.0 | None | Extension point only |
+| Grafana | OSS | AGPL-3.0 | None for the OSS edition | Readiness only; no connector deployed |
+| Apache Superset | Apache Superset | Apache-2.0 | None | Readiness only; no connector deployed |
 | PostgreSQL | Community | PostgreSQL License | None | Not used. SQLite is sufficient for the current mode. |
 
 **Excluded:** Power BI Service, Power BI Embedded, Microsoft Entra ID for Power BI, Grafana Cloud, Grafana Enterprise, commercial Superset hosting, and any paid LLM API.

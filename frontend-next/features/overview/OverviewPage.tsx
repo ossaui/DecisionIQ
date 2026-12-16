@@ -1,8 +1,9 @@
 'use client';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { QualityBarChart } from '@/components/charts/QualityBarChart';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { HorizontalBarChart } from '@/components/visualizations/statistical/HorizontalBarChart';
+import { adaptQualityBars } from '@/lib/visualizations/adapters';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
 import { NavPage } from '@/types/decisioniq';
@@ -115,6 +116,14 @@ export const OverviewPage: React.FC = () => {
   const experiments = experimentsQ.data || [];
 
   const dims = (quality?.dimensions || []).filter((d: any) => d.score !== null);
+  let qualityChart: { data: ReturnType<typeof adaptQualityBars> | null; error: string | null } = { data: null, error: null };
+  if (quality && dims.length > 0) {
+    try {
+      qualityChart = { data: adaptQualityBars(quality), error: null };
+    } catch (error) {
+      qualityChart = { data: null, error: error instanceof Error ? error.message : 'Quality data could not be read.' };
+    }
+  }
 
   const kpis = (business?.kpis || []).filter((k: any) => k.status === 'computed').slice(0, 4);
   const topAnomalies = anomalies?.multivariate?.anomalies?.slice(0, 3) || [];
@@ -227,9 +236,24 @@ export const OverviewPage: React.FC = () => {
             </button>
           </header>
           {dims.length > 0 ? (
-            <QualityBarChart dimensions={dims} height={260} />
+            <HorizontalBarChart
+              data={qualityChart.data ?? { bars: [], valueLabel: 'Quality score', unit: 'percent' }}
+              title="Data Health & Quality Dimensions"
+              chartId="overview-quality-dimensions"
+              datasetId={`${activeDatasetId}:${activeVersionId ?? 'active'}`}
+              sourceEndpoint={`/api/v1/datasets/${activeDatasetId}/quality`}
+              description="Measured structural quality scores and inferred accuracy proxies for the active dataset."
+              measurement="Score from 0 to 100% for each quality dimension. Inferred proxy dimensions are colored amber."
+              interpretation="Longer bars mean higher quality. The dashed line marks the 90% target. Hover or focus a bar to read the backend evidence text."
+              importance="Shows which quality dimensions hold the dataset back before analysis or modeling."
+              threshold="Scores below 90% need review. Inferred proxies are warning indicators, not measured facts."
+              error={qualityChart.error}
+              onRetry={() => qualityQ.refetch()}
+              sortable
+              height={240}
+            />
           ) : (
-            <HonestStateCard title="Quality Profile" status="pending" reason="Click Run Pipeline to evaluate quality dimensions." />
+            <HonestStateCard title="Quality Profile" status={qualityQ.isError ? 'error' : 'pending'} reason={qualityQ.isError ? `Could not load quality: ${qualityQ.error instanceof Error ? qualityQ.error.message : 'request failed'}` : 'Click Run Pipeline to evaluate quality dimensions.'} />
           )}
         </article>
 

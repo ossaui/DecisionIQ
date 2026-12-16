@@ -6,24 +6,36 @@
     "dev": "next dev -H 127.0.0.1 -p 3000",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:routes": "node --test tests/routes.test.mjs"
+    "test:routes": "node --test tests/routes.test.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-table": "^8.21.3",
-    "echarts": "^5.6.0",
     "next": "16.5.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.11.3"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "autoprefixer": "^10.4.20",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "jsdom": "^31.3.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
-    "typescript": "^5.6.2"
+    "typescript": "^5.6.2",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
   }
 }

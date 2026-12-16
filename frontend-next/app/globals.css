@@ -2,6 +2,40 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --viz-primary: #0032c7;
+  --viz-secondary: #006a61;
+  --viz-warning: #b45309;
+  --viz-error: #b3261e;
+  --viz-tertiary: #892100;
+  --viz-muted: #747688;
+  --viz-grid: rgba(17, 24, 39, 0.12);
+  --viz-axis: #475569;
+  --viz-surface: #ffffff;
+  --viz-track: #eef1f7;
+  --viz-positive: #0032c7;
+  --viz-negative: #006a61;
+  --viz-neutral: #747688;
+  --viz-threshold: #b45309;
+}
+
+.dark {
+  --viz-primary: #bac3ff;
+  --viz-secondary: #86f2e4;
+  --viz-warning: #fbbf24;
+  --viz-error: #ffb4ab;
+  --viz-tertiary: #ffb59d;
+  --viz-muted: #94a3b8;
+  --viz-grid: rgba(255, 255, 255, 0.14);
+  --viz-axis: #cbd5e1;
+  --viz-surface: #171b26;
+  --viz-track: #232838;
+  --viz-positive: #bac3ff;
+  --viz-negative: #86f2e4;
+  --viz-neutral: #94a3b8;
+  --viz-threshold: #fbbf24;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
