@@ -56,7 +56,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activeDatasetId, setActiveDatasetIdState] = useState<string | null>(null);
   const [activeDataset, setActiveDataset] = useState<DatasetItem | null>(null);
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [themeReady, setThemeReady] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [contextDetail, setContextDetail] = useState<ContextDetail | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
@@ -69,23 +70,26 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     try {
       const storedTheme = localStorage.getItem('diq_theme');
-      if (storedTheme === 'dark') setTheme('dark');
+      if (storedTheme === 'light' || storedTheme === 'dark') setTheme(storedTheme);
       const storedDataset = localStorage.getItem('diq_dataset_id');
       if (storedDataset) setActiveDatasetIdState(storedDataset);
       if (!localStorage.getItem('diq_onboarded')) setOnboardingOpen(true);
     } catch {
       // localStorage can be unavailable in private mode.
+    } finally {
+      setThemeReady(true);
     }
   }, []);
 
   useEffect(() => {
+    if (!themeReady) return;
     document.documentElement.classList.toggle('dark', theme === 'dark');
     try {
       localStorage.setItem('diq_theme', theme);
     } catch {
       // Ignore storage failures.
     }
-  }, [theme]);
+  }, [theme, themeReady]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {

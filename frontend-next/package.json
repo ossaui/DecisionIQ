@@ -9,9 +9,13 @@
     "test:routes": "node --test tests/routes.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource-variable/red-hat-mono": "^5.3.1",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-table": "^8.21.3",
     "echarts": "^5.6.0",
+    "material-symbols": "^0.51.0",
     "next": "16.5.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
