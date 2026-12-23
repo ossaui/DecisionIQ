@@ -1,5 +1,6 @@
 'use client';
-import React from 'react';
+import React, { useState } from 'react';
+import { MetricOrbit } from '@/components/visuals/MetricOrbit';
 import { useQuery } from '@tanstack/react-query';
 import { QualityBarChart } from '@/components/charts/QualityBarChart';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
@@ -8,18 +9,50 @@ import { useWorkspace } from '@/providers/workspace';
 import { NavPage } from '@/types/decisioniq';
 
 const PIPELINE_STEPS: Array<{ label: string; page: NavPage; icon: string }> = [
-  { label: '1. Upload', page: 'datasets', icon: 'upload_file' },
-  { label: '2. Understand', page: 'explorer', icon: 'search' },
-  { label: '3. Validate', page: 'contracts', icon: 'gavel' },
-  { label: '4. Analyze', page: 'statistics', icon: 'bar_chart' },
-  { label: '5. Predict', page: 'ml_studio', icon: 'model_training' },
-  { label: '6. Decide', page: 'decision_studio', icon: 'tune' },
-  { label: '7. Report', page: 'reports', icon: 'description' },
+  { label: 'Upload', page: 'datasets', icon: 'upload_file' },
+  { label: 'Understand', page: 'explorer', icon: 'search' },
+  { label: 'Validate', page: 'contracts', icon: 'gavel' },
+  { label: 'Analyze', page: 'statistics', icon: 'bar_chart' },
+  { label: 'Predict', page: 'ml_studio', icon: 'model_training' },
+  { label: 'Decide', page: 'decision_studio', icon: 'tune' },
+  { label: 'Report', page: 'reports', icon: 'description' },
 ];
 
+type MetricProps = {
+  label: string;
+  value: React.ReactNode;
+  caption: React.ReactNode;
+  icon: string;
+  color: string;
+  variant: 'sphere' | 'ring' | 'wave' | 'cube';
+  onClick: () => void;
+  status?: React.ReactNode;
+};
+
+function MetricCard({ label, value, caption, icon, color, variant, onClick, status }: MetricProps) {
+  return (
+    <button type="button" onClick={onClick} className="diq-card diq-metric-card" style={{ '--metric-accent': color } as React.CSSProperties}>
+      <MetricOrbit variant={variant} color={color} />
+      <div className="diq-metric-content">
+        <div className="flex items-center gap-2 text-label-lg leading-tight">
+          <span className="material-symbols-outlined text-[18px]" style={{ color }} aria-hidden="true">{icon}</span>{label}
+        </div>
+        <span className="diq-metric-value">{value}</span>
+        <div className="text-body-sm text-light-on-surface-variant leading-snug">{caption}</div>
+        {status}
+      </div>
+    </button>
+  );
+}
+
 export const OverviewPage: React.FC = () => {
-  const { activeDatasetId, activeDataset, activeVersionId, setPage, setActiveDatasetId, refreshWorkspace, pushToast, setContextDetail, setContextOpen } =
+  const { activeDatasetId, activeDataset, activeVersionId, setPage, setActiveDatasetId, refreshWorkspace, pushToast, setContextDetail, setContextOpen, theme, setOnboardingOpen } =
     useWorkspace();
+  const [demoBusy, setDemoBusy] = useState<string | null>(null);
+  const [dimensionFilter, setDimensionFilter] = useState<'all' | 'measured' | 'inferred'>('all');
+  const colors = theme === 'dark'
+    ? ['#A6E7D4', '#F5BE98', '#C9B7F6', '#A9C9E9']
+    : ['#146B57', '#98542D', '#725B8F', '#3B6794'];
 
   const qualityQ = useQuery({
     queryKey: ['quality', activeDatasetId, activeVersionId],
@@ -58,50 +91,60 @@ export const OverviewPage: React.FC = () => {
   });
 
   const launchDemo = async (sampleKey: string) => {
+    if (demoBusy) return;
+    setDemoBusy(sampleKey);
     try {
       pushToast('info', `Loading ${sampleKey} demo workspace...`);
       const res = await api.loadDemo(sampleKey);
       await refreshWorkspace();
       setActiveDatasetId(res.dataset.id);
       pushToast('success', `Loaded ${res.dataset.name}`);
+      setOnboardingOpen(false);
+      try { localStorage.setItem('diq_onboarded', '1'); } catch { /* private mode */ }
     } catch (err: any) {
       pushToast('error', err.message);
+    } finally {
+      setDemoBusy(null);
     }
   };
 
   if (!activeDatasetId || !activeDataset) {
+    const demos = [
+      { key: 'manufacturing', title: 'Manufacturing', desc: '10,000 telemetry rows · Predictive maintenance and sensor reliability', icon: 'precision_manufacturing', variant: 'cube' as const },
+      { key: 'banking', title: 'Banking', desc: '45,211 campaign rows · Conversion modeling and risk indicators', icon: 'account_balance', variant: 'ring' as const },
+      { key: 'retail', title: 'Retail', desc: '525,461 invoice lines · Revenue decisions and contextual validation', icon: 'shopping_cart', variant: 'wave' as const },
+    ];
     return (
       <div className="flex flex-col gap-section">
-        <section className="flex flex-col gap-gutter-xs">
-          <span className="diq-pill bg-success-container text-on-success-container w-fit">From Untrusted Data to Trusted Decisions</span>
-          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
-            DecisionIQ Intelligence Workspace
-          </h1>
-          <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-prose">
-            Upload a real CSV, Excel, Parquet, JSON, or SQLite dataset, or launch one of the isolated sample workspaces below to explore end-to-end intelligence.
-          </p>
+        <section className="flex flex-col md:flex-row md:items-end justify-between gap-5 py-3">
+          <div className="space-y-3">
+            <h1 className="diq-hero-title">Data intelligence <em>workspace.</em></h1>
+            <p className="text-body-lg text-light-on-surface-variant max-w-2xl">Explore, validate and understand your data before making decisions.</p>
+          </div>
+          <button type="button" onClick={() => setPage('datasets')} className="diq-btn-primary self-start md:self-end"><span className="material-symbols-outlined" aria-hidden="true">upload_file</span> Upload dataset</button>
         </section>
-
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-gutter-xl">
-          {[
-            { key: 'manufacturing', title: 'Manufacturing (AI4I)', desc: '10,000 telemetry rows · Predictive maintenance, sensor consistency & failure diagnostics', icon: 'precision_manufacturing' },
-            { key: 'banking', title: 'Banking (Term Deposits)', desc: '45,211 campaign rows · Risk indicators, churn/conversion ML & explainability', icon: 'account_balance' },
-            { key: 'retail', title: 'Retail (Online Retail II)', desc: '525,461 invoice lines · Contextual return/adjustment validation & revenue decisions', icon: 'shopping_cart' },
-          ].map((demo) => (
-            <article key={demo.key} className="diq-card flex flex-col justify-between gap-gutter-lg">
-              <div className="flex flex-col gap-gutter-sm">
-                <div className="flex items-center justify-between">
-                  <span className="material-symbols-outlined text-[24px] text-light-primary dark:text-dark-primary">{demo.icon}</span>
-                  <span className="diq-pill bg-warning-container text-on-warning-container">Demo Mode</span>
+        <section>
+          <div className="flex items-end justify-between gap-3 mb-4">
+            <div><h2 className="font-title text-title-md">Explore sample workspaces</h2><p className="text-body-sm text-light-on-surface-variant mt-1">Choose an isolated, real-world dataset to try DecisionIQ.</p></div>
+            <span className="text-label-md text-light-on-surface-variant">Sample data</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {demos.map((demo, i) => (
+              <button key={demo.key} type="button" onClick={() => launchDemo(demo.key)} disabled={!!demoBusy} className="diq-card diq-metric-card flex flex-col justify-between gap-5 min-h-[190px]" style={{ '--metric-accent': colors[i] } as React.CSSProperties}>
+                <MetricOrbit variant={demo.variant} color={colors[i]} />
+                <div className="diq-metric-content !gap-4">
+                  <span className="material-symbols-outlined text-[22px]" style={{ color: colors[i] }} aria-hidden="true">{demo.icon}</span>
+                  <h3 className="font-headline text-headline-md">{demo.title}</h3>
+                  <p className="text-body-sm text-light-on-surface-variant">{demo.desc}</p>
                 </div>
-                <h2 className="font-title text-title-md">{demo.title}</h2>
-                <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{demo.desc}</p>
-              </div>
-              <button type="button" onClick={() => launchDemo(demo.key)} className="diq-btn-primary w-full">
-                Launch {demo.key.charAt(0).toUpperCase() + demo.key.slice(1)} Demo
+                <span className="flex items-center gap-2 text-label-lg text-light-primary">{demoBusy === demo.key ? 'Loading sample…' : 'Open workspace'} <span className={`material-symbols-outlined text-[18px] ${demoBusy === demo.key ? 'animate-spin' : ''}`} aria-hidden="true">{demoBusy === demo.key ? 'sync' : 'arrow_forward'}</span></span>
               </button>
-            </article>
-          ))}
+            ))}
+          </div>
+        </section>
+        <section className="diq-card flex flex-col gap-4">
+          <div><h2 className="font-title text-title-md">From raw data to reliable decisions</h2><p className="text-body-sm text-light-on-surface-variant mt-1">Follow the workflow or jump into any module.</p></div>
+          <div className="flex flex-wrap gap-2">{PIPELINE_STEPS.map((step) => <button type="button" key={step.page} onClick={() => setPage(step.page)} className="diq-step"><span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">{step.icon}</span>{step.label}<span className="material-symbols-outlined text-[14px]" aria-hidden="true">chevron_right</span></button>)}</div>
         </section>
       </div>
     );
@@ -114,7 +157,8 @@ export const OverviewPage: React.FC = () => {
   const trust = trustQ.data;
   const experiments = experimentsQ.data || [];
 
-  const dims = (quality?.dimensions || []).filter((d: any) => d.score !== null);
+  const dims = (quality?.dimensions || []).filter((d: any) => d.score != null);
+  const filteredDims = dims.filter((d: any) => dimensionFilter === 'all' || (dimensionFilter === 'inferred' ? d.measurement_type === 'inferred_proxy' : d.measurement_type !== 'inferred_proxy'));
 
   const kpis = (business?.kpis || []).filter((k: any) => k.status === 'computed').slice(0, 4);
   const topAnomalies = anomalies?.multivariate?.anomalies?.slice(0, 3) || [];
@@ -122,129 +166,73 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-gutter-xl">
-      {/* Header + Workflow Progression Strip */}
-      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-md">
+      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pt-2 pb-3">
         <div>
-          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
-            Executive Intelligence Overview
-          </h1>
-          <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {activeDataset.name} · {activeDataset.row_count.toLocaleString()} rows × {activeDataset.column_count} cols · Adapter: {activeDataset.industry}
+          <h1 className="diq-hero-title">Intelligence <em>overview.</em></h1>
+          <p className="text-body-md text-light-on-surface-variant mt-4 flex flex-wrap items-center gap-2">
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">dataset</span>
+            <span>{activeDataset.name}</span><span>·</span>
+            <span>{activeDataset.row_count.toLocaleString()} rows × {activeDataset.column_count} columns</span><span>·</span>
+            <span className="capitalize">{activeDataset.industry} adapter</span>
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {PIPELINE_STEPS.map((st) => (
-            <button
-              key={st.page}
-              type="button"
-              onClick={() => setPage(st.page)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary text-label-sm font-label"
-            >
-              <span className="material-symbols-outlined text-[14px] text-light-primary dark:text-dark-primary">{st.icon}</span>
-              {st.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setPage('datasets')} className="diq-btn-secondary"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span> Upload data</button>
+          <button type="button" onClick={() => setPage('ai_analyst')} className="diq-btn-primary"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span> Ask analyst</button>
         </div>
       </section>
 
-      {/* Top 4-Card Compact KPI Strip (DecisionIQ Precision layout) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-xl">
-        <article
-          onClick={() => setPage('quality')}
-          className="diq-card cursor-pointer hover:border-light-primary flex flex-col justify-between gap-gutter-sm"
-        >
-          <span className="font-label text-label-md text-light-on-surface-variant">Measured Data Quality</span>
-          <div className="flex items-baseline justify-between gap-gutter-sm">
-            <span className="font-headline text-headline-lg tabular-nums">
-              {quality?.overall_measured_quality_score != null ? `${quality.overall_measured_quality_score}%` : '—'}
-            </span>
-            <StatusBadge status={(quality?.overall_measured_quality_score ?? 0) >= 85 ? 'passed' : 'warning'} text={`Grade ${quality?.quality_grade || 'N/A'}`} />
-          </div>
-          <span className="text-body-sm text-light-on-surface-variant tabular-nums">
-            {quality?.measured_dimensions_count || 0} measured dimensions
-          </span>
-        </article>
-
-        <article
-          onClick={() => setPage('contracts')}
-          className="diq-card cursor-pointer hover:border-light-primary flex flex-col justify-between gap-gutter-sm"
-        >
-          <span className="font-label text-label-md text-light-on-surface-variant">Business Rule Flags</span>
-          <div className="flex items-baseline justify-between gap-gutter-sm">
-            <span className="font-headline text-headline-lg tabular-nums">
-              {validation?.business_rules?.summary?.affected_rows != null
-                ? validation.business_rules.summary.affected_rows.toLocaleString()
-                : '0'}
-            </span>
-            <StatusBadge status={validation?.business_rules?.status || 'not_applicable'} />
-          </div>
-          <span className="text-body-sm text-light-on-surface-variant">
-            {valIssues.length} active rule alert(s) · Drill-down
-          </span>
-        </article>
-
-        <article
-          onClick={() => setPage('anomalies')}
-          className="diq-card cursor-pointer hover:border-light-primary flex flex-col justify-between gap-gutter-sm"
-        >
-          <span className="font-label text-label-md text-light-on-surface-variant">Multivariate Anomalies</span>
-          <div className="flex items-baseline justify-between gap-gutter-sm">
-            <span className="font-headline text-headline-lg tabular-nums">
-              {anomalies?.method_comparison?.consensus_flagged_2plus ?? '—'}
-            </span>
-            <StatusBadge status={anomalies?.status || 'pending'} />
-          </div>
-          <span className="text-body-sm text-light-on-surface-variant">2+ detector consensus (IF / LOF / Dist)</span>
-        </article>
-
-        <article
-          onClick={() => setPage('decision_trust')}
-          className="diq-card cursor-pointer hover:border-light-primary flex flex-col justify-between gap-gutter-sm"
-        >
-          <span className="font-label text-label-md text-light-on-surface-variant">Decision Readiness</span>
-          <div className="flex items-baseline justify-between gap-gutter-sm">
-            <span className="font-headline text-headline-lg tabular-nums">
-              {trust?.recommendation_stability_score != null ? `${trust.recommendation_stability_score}/100` : '—'}
-            </span>
-            <StatusBadge status={trust?.trust_status || 'pending'} />
-          </div>
-          <span className="text-body-sm text-light-on-surface-variant">
-            {experiments.length} ML experiment(s) recorded
-          </span>
-        </article>
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5" aria-label="Key metrics">
+        <MetricCard label="Measured quality" icon="verified" color={colors[0]} variant="cube" onClick={() => setPage('quality')}
+          value={qualityQ.isFetching && !quality ? '…' : quality?.overall_measured_quality_score != null ? `${quality.overall_measured_quality_score}%` : '—'}
+          caption={qualityQ.isError ? 'Could not load quality' : quality?.measured_dimensions_count != null ? `${quality.measured_dimensions_count} measured dimensions` : 'Awaiting quality profile'}
+          status={<StatusBadge status={quality?.overall_measured_quality_score == null ? 'pending' : quality.overall_measured_quality_score >= 85 ? 'passed' : 'warning'} text={quality?.quality_grade ? `Grade ${quality.quality_grade}` : undefined} />} />
+        <MetricCard label="Rule flags" icon="rule" color={colors[1]} variant="ring" onClick={() => setPage('contracts')}
+          value={validationQ.isFetching && !validation ? '…' : validation?.business_rules?.summary?.affected_rows?.toLocaleString() ?? '—'}
+          caption={validationQ.isError ? 'Could not load validation' : validation?.business_rules ? `${valIssues.length} rule alerts` : 'Awaiting validation'}
+          status={<StatusBadge status={validation?.business_rules?.status || 'pending'} />} />
+        <MetricCard label="Anomalies" icon="scatter_plot" color={colors[2]} variant="wave" onClick={() => setPage('anomalies')}
+          value={anomaliesQ.isFetching && !anomalies ? '…' : anomalies?.method_comparison?.consensus_flagged_2plus ?? '—'}
+          caption={anomaliesQ.isError ? 'Could not load anomalies' : 'Flagged by 2+ detectors'}
+          status={<StatusBadge status={anomalies?.status || 'pending'} />} />
+        <MetricCard label="Decision readiness" icon="shield" color={colors[3]} variant="sphere" onClick={() => setPage('decision_trust')}
+          value={trustQ.isFetching && !trust ? '…' : trust?.recommendation_stability_score != null ? `${trust.recommendation_stability_score}/100` : '—'}
+          caption={experimentsQ.isError ? 'Could not load experiments' : experimentsQ.data ? `${experiments.length} ML experiments` : 'Awaiting reliability results'}
+          status={<StatusBadge status={trust?.trust_status || 'pending'} />} />
       </section>
 
       {/* Middle Bento: Quality Visualization (7 cols) + Key Business KPIs & Evidence (5 cols) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
         <article className="lg:col-span-7 diq-card flex flex-col gap-gutter-md">
-          <header className="flex items-center justify-between">
+          <header className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-title text-title-md">Data Health & Quality Dimensions</h2>
-              <p className="text-body-sm text-light-on-surface-variant">Measured structural quality vs inferred accuracy proxies</p>
+              <h2 className="font-title text-title-md">Data health</h2>
+              <p className="text-body-sm text-light-on-surface-variant">Quality scores by dimension</p>
             </div>
-            <button type="button" onClick={() => setPage('quality')} className="text-label-md font-label text-light-primary dark:text-dark-primary hover:underline">
-              Inspect Quality →
-            </button>
+            <select value={dimensionFilter} onChange={(e) => setDimensionFilter(e.target.value as typeof dimensionFilter)} aria-label="Filter quality dimensions" className="rounded-lg border border-light-outline-variant bg-light-surface-container-low py-2 px-3 text-body-sm">
+              <option value="all">All dimensions</option><option value="measured">Measured</option><option value="inferred">Inferred proxies</option>
+            </select>
           </header>
-          {dims.length > 0 ? (
-            <QualityBarChart dimensions={dims} height={260} />
+          {qualityQ.isFetching && !quality ? <div className="diq-skeleton h-64" role="status" aria-label="Loading quality dimensions" /> : filteredDims.length > 0 ? (
+            <QualityBarChart dimensions={filteredDims} height={280} />
           ) : (
-            <HonestStateCard title="Quality Profile" status="pending" reason="Click Run Pipeline to evaluate quality dimensions." />
+            <HonestStateCard title="Quality profile" status={qualityQ.isError ? 'failed' : 'pending'} reason={qualityQ.isError ? 'Could not retrieve this profile. Check the API connection or retry the pipeline.' : dims.length ? 'No dimensions match the selected filter.' : 'Run the pipeline to evaluate quality dimensions.'} />
           )}
+          <button type="button" onClick={() => setPage('quality')} className="text-label-md text-light-primary text-left hover:underline">Inspect quality <span aria-hidden="true">→</span></button>
         </article>
 
-        <article className="lg:col-span-5 diq-card flex flex-col justify-between gap-gutter-md">
+        <article className="lg:col-span-5 diq-card flex flex-col gap-gutter-md">
           <header className="flex items-center justify-between">
             <div>
-              <h2 className="font-title text-title-md">Adapter Business KPIs ({activeDataset.industry})</h2>
-              <p className="text-body-sm text-light-on-surface-variant">Click any KPI to inspect formula and evidence</p>
+              <h2 className="font-title text-title-md">Business indicators</h2>
+              <p className="text-body-sm text-light-on-surface-variant">Inspect the underlying formula and evidence</p>
             </div>
             <button type="button" onClick={() => setPage('business')} className="text-label-md font-label text-light-primary dark:text-dark-primary hover:underline">
               All KPIs →
             </button>
           </header>
           <div className="flex flex-col gap-gutter-sm">
-            {kpis.length === 0 && <p className="text-body-sm text-light-on-surface-variant">No domain KPIs computed yet.</p>}
+            {businessQ.isFetching && !business ? <div className='diq-skeleton h-24' aria-label='Loading business indicators' /> : kpis.length === 0 && <p className='text-body-sm text-light-on-surface-variant'>{businessQ.isError ? 'Could not load business indicators.' : 'No domain KPIs computed yet.'}</p>}
             {kpis.map((k: any) => (
               <button
                 key={k.id}
@@ -259,13 +247,14 @@ export const OverviewPage: React.FC = () => {
                   });
                   setContextOpen(true);
                 }}
-                className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-primary border border-transparent text-left flex items-center justify-between gap-2 transition-colors"
+                className="diq-list-row justify-between"
               >
-                <div>
-                  <div className="font-label text-label-md text-light-primary dark:text-dark-primary">{k.name}</div>
-                  <div className="font-mono text-mono-sm text-light-on-surface-variant">{k.formula}</div>
+                <span className="diq-module-icon"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span></span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-label text-label-lg">{k.name}</div>
+                  <div className="text-body-sm text-light-on-surface-variant truncate">{k.formula}</div>
                 </div>
-                <div className="font-mono text-mono-md font-semibold tabular-nums">
+                <div className="font-label text-label-lg font-semibold tabular-nums text-right shrink-0">
                   {typeof k.value === 'number' ? k.value.toLocaleString() : k.value} {k.unit}
                 </div>
               </button>
@@ -278,13 +267,13 @@ export const OverviewPage: React.FC = () => {
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
         <article className="lg:col-span-7 diq-card flex flex-col gap-gutter-md">
           <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-md">Top Flagged Anomalies (Evidence Triage)</h2>
+            <h2 className="font-title text-title-md">Flagged anomalies</h2>
             <button type="button" onClick={() => setPage('anomalies')} className="text-label-md font-label text-light-primary dark:text-dark-primary hover:underline">
-              Triage All →
+              Review all →
             </button>
           </div>
           {topAnomalies.length === 0 ? (
-            <p className="text-body-sm text-light-on-surface-variant">No multivariate anomalies flagged or module pending.</p>
+            <p className="text-body-sm text-light-on-surface-variant">{anomaliesQ.isFetching ? 'Loading anomalies…' : anomaliesQ.isError ? 'Could not load anomalies.' : 'No multivariate anomalies returned.'}</p>
           ) : (
             <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {topAnomalies.map((a: any, i: number) => (
@@ -306,26 +295,26 @@ export const OverviewPage: React.FC = () => {
         </article>
 
         <article className="lg:col-span-5 diq-card flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md">Recommended Next Actions</h2>
-          <div className="flex flex-col gap-gutter-sm">
-            <button type="button" onClick={() => setPage('contracts')} className="diq-btn-secondary justify-between w-full">
-              <span>Review Data Contract & Contextual Exceptions</span>
-              <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
-            </button>
-            <button type="button" onClick={() => setPage('ml_studio')} className="diq-btn-secondary justify-between w-full">
-              <span>Assess ML Feasibility & Train Models</span>
-              <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
-            </button>
-            <button type="button" onClick={() => setPage('decision_studio')} className="diq-btn-secondary justify-between w-full">
-              <span>Simulate Scenarios & Optimize Budget</span>
-              <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
-            </button>
-            <button type="button" onClick={() => setPage('ai_analyst')} className="diq-btn-primary justify-between w-full">
-              <span>Ask Grounded AI Analyst / Run SQL</span>
-              <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
-            </button>
+          <h2 className="font-title text-title-md">Recommended actions</h2>
+          <div className="flex flex-col">
+            {([
+              { page: 'contracts', icon: 'rule', label: 'Review contracts & contextual exceptions' },
+              { page: 'ml_studio', icon: 'model_training', label: 'Assess feasibility & train models' },
+              { page: 'decision_studio', icon: 'tune', label: 'Simulate scenarios & optimize' },
+              { page: 'ai_analyst', icon: 'auto_awesome', label: 'Ask grounded AI analyst' },
+            ] as { page: NavPage; icon: string; label: string }[]).map((action) => (
+              <button type="button" key={action.page} onClick={() => setPage(action.page)} className="diq-list-row">
+                <span className="diq-module-icon"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">{action.icon}</span></span>
+                <span className="flex-1 font-label text-label-lg">{action.label}</span>
+                <span className="material-symbols-outlined diq-row-arrow text-[18px] text-light-outline" aria-hidden="true">arrow_forward</span>
+              </button>
+            ))}
           </div>
         </article>
+      </section>
+      <section className="flex flex-wrap items-center gap-2 pb-5">
+        <span className="font-label text-label-md text-light-on-surface-variant mr-2">Workflow</span>
+        {PIPELINE_STEPS.map((step) => <button type="button" key={step.page} onClick={() => setPage(step.page)} className="diq-step"><span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">{step.icon}</span>{step.label}</button>)}
       </section>
     </div>
   );

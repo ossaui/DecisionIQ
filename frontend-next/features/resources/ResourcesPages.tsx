@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api/client';
@@ -64,9 +64,19 @@ export const ProjectsPage: React.FC = () => {
 
 export const AIAnalystPage: React.FC = () => {
   const { activeDatasetId, pushToast, setPage } = useWorkspace();
-  const [question, setQuestion] = useState('What are the biggest problems in my dataset?');
+  const [question, setQuestion] = useState('');
   const [history, setHistory] = useState<Array<{ q: string; res: any }>>([]);
   const [loading, setLoading] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState('');
+  const requestRef = useRef(0);
+  const inFlight = useRef(false);
+  useEffect(() => {
+    requestRef.current += 1;
+    inFlight.current = false;
+    setHistory([]);
+    setLoading(false);
+    setPendingQuestion('');
+  }, [activeDatasetId]);
 
   if (!activeDatasetId) return <HonestStateCard title="AI Analyst" status="not_applicable" reason="Select a dataset first." actionLabel="Datasets" onAction={() => setPage('datasets')} />;
 
@@ -81,56 +91,60 @@ export const AIAnalystPage: React.FC = () => {
 
   const ask = async (qText?: string) => {
     const q = (qText || question).trim();
-    if (!q) return;
+    if (!q || inFlight.current) return;
+    const request = ++requestRef.current;
+    inFlight.current = true;
     setLoading(true);
+    setPendingQuestion(q);
+    setQuestion('');
     try {
       const res = await api.aiQuery(activeDatasetId, q);
-      setHistory((prev) => [{ q, res }, ...prev]);
+      if (request === requestRef.current) setHistory((prev) => [{ q, res }, ...prev]);
     } catch (err: any) {
-      pushToast('error', err.message);
+      if (request === requestRef.current) { pushToast('error', err.message); setQuestion(q); }
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) { inFlight.current = false; setLoading(false); setPendingQuestion(''); }
     }
   };
 
   return (
     <div className="flex flex-col gap-gutter-xl">
-      <div>
-        <h1 className="font-headline text-headline-lg">DecisionIQ Grounded AI Analyst & Read-Only SQL</h1>
-        <p className="text-body-md text-light-on-surface-variant">
-          Every numerical claim originates from computed analytical artifacts or validated read-only DuckDB SQL (`FROM dataset`). Works 100% offline.
-        </p>
+      <div className="pt-2 pb-3">
+        <h1 className="diq-hero-title">Your data, <em>in conversation.</em></h1>
+        <p className="text-body-md text-light-on-surface-variant mt-4 max-w-2xl">Ask the grounded analyst for evidence from your analytical artifacts, or run read-only DuckDB SQL. No paid API is required.</p>
       </div>
-      <section className="diq-card flex flex-col gap-gutter-md">
-        <div className="flex flex-wrap gap-2">
-          {presets.map((p) => (
-            <button key={p} type="button" onClick={() => { setQuestion(p); ask(p); }} className="diq-pill bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant hover:border-light-primary text-label-sm">
-              {p}
-            </button>
-          ))}
-        </div>
-        <div className="flex gap-gutter-sm">
-          <input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && ask()}
-            placeholder="Ask an analytical question or write a SELECT ... FROM dataset query..."
-            className="flex-1 px-3 py-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-body-md"
-          />
-          <button type="button" disabled={loading} onClick={() => ask()} className="diq-btn-primary">
-            {loading ? 'Analyzing...' : 'Ask Analyst'}
-          </button>
+      <section className="diq-card flex flex-col gap-5 max-w-5xl w-full mx-auto">
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); ask(); }}>
+          <label className="font-title text-title-md" htmlFor="analyst-question"><span className="material-symbols-outlined text-light-primary mr-2" aria-hidden="true">auto_awesome</span>Ask analyst</label>
+          <textarea id="analyst-question" value={question} onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }}
+            placeholder="What should I investigate in this dataset?"
+            rows={3} className="w-full resize-y rounded-xl border border-light-outline-variant bg-light-surface-container-low p-4 text-body-lg" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-body-sm text-light-on-surface-variant">Read-only SQL · Enter to send, Shift+Enter for a new line</span>
+            <button type="submit" disabled={loading || !question.trim()} className="diq-btn-primary"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">{loading ? 'hourglass_top' : 'arrow_upward'}</span>{loading ? 'Analyzing…' : 'Ask analyst'}</button>
+          </div>
+        </form>
+        <div className="flex flex-col gap-3">
+          <h2 className="font-label text-label-md text-light-on-surface-variant">Suggested questions</h2>
+          <div className="flex flex-wrap gap-2">
+            {presets.map((p) => <button key={p} type="button" disabled={loading} onClick={() => ask(p)} className="diq-step disabled:opacity-50">{p}<span className="material-symbols-outlined text-[14px]" aria-hidden="true">arrow_outward</span></button>)}
+          </div>
         </div>
       </section>
-
-      <section className="flex flex-col gap-gutter-md">
+      <section className="flex flex-col gap-gutter-md max-w-5xl w-full mx-auto" aria-live="polite">
+        {loading && <article className="diq-card flex flex-col gap-4 diq-page-enter" role="status">
+          <h2 className="font-title text-title-md">{pendingQuestion}</h2>
+          <div className="flex items-center gap-3 text-body-sm text-light-on-surface-variant"><div className="diq-ai-loading" aria-hidden="true"><i/><i/><i/></div>Retrieving analytical evidence…</div>
+          <div className="diq-skeleton h-3 w-full" /><div className="diq-skeleton h-3 w-2/3" />
+        </article>}
         {history.map((item, idx) => (
-          <article key={idx} className="diq-card flex flex-col gap-gutter-sm">
+          <article key={idx} className="diq-card flex flex-col gap-gutter-sm diq-page-enter">
             <div className="flex items-center justify-between">
               <span className="font-title text-title-md">{item.q}</span>
               <StatusBadge status="computed" text={item.res.mode} />
             </div>
-            <pre className="whitespace-pre-wrap font-body text-body-md text-light-on-surface dark:text-dark-on-surface">{item.res.answer}</pre>
+            <pre className="whitespace-pre-wrap break-words font-body text-body-lg leading-relaxed text-light-on-surface dark:text-dark-on-surface">{item.res.answer}</pre>
             {item.res.sql_executed?.rows && (
               <div className="overflow-x-auto border border-light-outline-variant rounded">
                 <table className="w-full text-left font-mono text-mono-sm">

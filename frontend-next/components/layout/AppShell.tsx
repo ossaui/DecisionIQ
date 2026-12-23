@@ -1,48 +1,75 @@
 'use client';
-import React, { useState } from 'react';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { CommandPalette, NAV_GROUPS } from '@/components/CommandPalette';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
+import type { NavPage } from '@/types/decisioniq';
+
+const groupIcons: Record<string, string> = {
+  Workspace: 'grid_view', 'Data Trust': 'verified_user', Analytics: 'monitoring',
+  Predictive: 'model_training', Decision: 'tune', Resources: 'folder_open',
+};
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
-    page,
-    setPage,
-    datasets,
-    activeDatasetId,
-    setActiveDatasetId,
-    activeDataset,
-    activeVersionId,
-    setActiveVersionId,
-    theme,
-    toggleTheme,
-    globalSearch,
-    setGlobalSearch,
-    contextDetail,
-    contextOpen,
-    setContextOpen,
-    setCommandOpen,
-    toasts,
-    pushToast,
-    refreshWorkspace,
-    analysisBusy,
-    setAnalysisBusy,
-    onboardingOpen,
-    setOnboardingOpen,
+    page, setPage, datasets, activeDatasetId, setActiveDatasetId, activeDataset,
+    activeVersionId, setActiveVersionId, theme, toggleTheme, globalSearch, setGlobalSearch,
+    contextDetail, contextOpen, setContextOpen, setCommandOpen, toasts, pushToast,
+    refreshWorkspace, analysisBusy, setAnalysisBusy, onboardingOpen, setOnboardingOpen,
   } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const navRef = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const activeGroup = NAV_GROUPS.find((group) => group.items.some((item) => item.id === page));
+  const activeItem = activeGroup?.items.find((item) => item.id === page);
 
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
+  const navigate = (id: NavPage) => {
+    setPage(id);
+    setOpenGroup(null);
+    setMobileOpen(false);
+    if (id !== page) setContextOpen(false);
+  };
 
-  const toggleGroup = (g: string) => setCollapsedGroups((prev) => ({ ...prev, [g]: !prev[g] }));
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (!navRef.current?.contains(event.target as Node)) setOpenGroup(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenGroup(null);
+        setMobileOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
+
+  useEffect(() => {
+    setOpenGroup(null);
+    setMobileOpen(false);
+  }, [page]);
+
+  const dismissOnboarding = () => {
+    try { localStorage.setItem('diq_onboarded', '1'); } catch { /* private mode */ }
+    setOnboardingOpen(false);
+  };
 
   const handleRunAnalysis = async () => {
-    if (!activeDatasetId) return;
+    if (!activeDatasetId || analysisBusy) return;
     setAnalysisBusy(true);
     try {
       await api.analyzeDataset(activeDatasetId, false);
       await refreshWorkspace();
+      await queryClient.invalidateQueries();
       pushToast('success', 'Full analytical pipeline completed.');
     } catch (err: any) {
       pushToast('error', `Analysis failed: ${err.message}`);
@@ -51,374 +78,141 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   };
 
-  const handleIndustrySwitch = async (ind: string) => {
+  const handleIndustrySwitch = async (industry: string) => {
     if (!activeDatasetId) return;
     try {
-      await api.updateIndustry(activeDatasetId, ind);
+      await api.updateIndustry(activeDatasetId, industry);
       await refreshWorkspace();
-      pushToast('info', `Switched adapter to ${ind}. Re-run pipeline or refresh pages to view updated domain KPIs.`);
+      await queryClient.invalidateQueries();
+      pushToast('info', `Switched adapter to ${industry}. Re-run the pipeline for updated domain KPIs.`);
     } catch (err: any) {
       pushToast('error', err.message);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded focus:bg-light-primary focus:text-light-on-primary"
-      >
-        Skip to content
-      </a>
-      {/* Sticky 56px Global Top Header matching DecisionIQ Precision */}
-      <header className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant">
-        <div className="max-w-[1600px] mx-auto px-page-margin h-14 flex items-center justify-between gap-gutter-md">
-          <div className="flex items-center gap-gutter-md min-w-0">
-            <button
-              type="button"
-              onClick={() => setSidebarMobileOpen((v) => !v)}
-              className="lg:hidden p-1.5 rounded hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
-              aria-label="Toggle navigation"
-            >
-              <span className="material-symbols-outlined text-[20px]">menu</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPage('overview')}
-              className="flex items-center gap-gutter-sm shrink-0"
-            >
-              <div className="w-8 h-8 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center">
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span>
-              </div>
-              <span className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">DecisionIQ</span>
-            </button>
-
-            {/* Dataset Selector Pill */}
-            <div className="hidden md:flex items-center gap-gutter-sm px-gutter-md py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-              <span className="material-symbols-outlined text-[15px] text-light-secondary dark:text-dark-secondary">dataset</span>
-              <select
-                aria-label="Select dataset"
-                value={activeDatasetId || ''}
-                onChange={(e) => setActiveDatasetId(e.target.value || null)}
-                className="bg-transparent font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface focus:outline-none max-w-[240px]"
-              >
-                {datasets.length === 0 && <option value="">No dataset loaded</option>}
-                {datasets.map((d) => (
-                  <option key={d.id} value={d.id} className="bg-white dark:bg-dark-surface-container">
-                    {d.name} ({d.row_count.toLocaleString()}×{d.column_count})
-                  </option>
-                ))}
-              </select>
-              {activeDataset?.is_demo && (
-                <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
-                  DEMO
-                </span>
-              )}
-            </div>
-
-            {/* Version Selector */}
-            {activeDataset?.versions && activeDataset.versions.length > 0 && (
-              <select
-                aria-label="Dataset version"
-                value={activeVersionId || ''}
-                onChange={(e) => setActiveVersionId(e.target.value)}
-                className="hidden xl:block px-gutter-sm py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm"
-              >
-                {activeDataset.versions.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    v{v.version_number} ({v.row_count.toLocaleString()} rows)
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {/* Industry Adapter Switcher */}
-            {activeDataset && (
-              <select
-                aria-label="Industry adapter"
-                value={activeDataset.industry}
-                onChange={(e) => handleIndustrySwitch(e.target.value)}
-                className="hidden lg:block px-gutter-sm py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md"
-              >
-                <option value="generic">Generic</option>
-                <option value="retail">Retail</option>
-                <option value="banking">Banking</option>
-                <option value="manufacturing">Manufacturing</option>
-              </select>
-            )}
-          </div>
-
-          <div className="flex items-center gap-gutter-sm">
-            {/* Global Search / Command Palette Trigger */}
-            <div className="hidden sm:flex items-center gap-1.5 px-gutter-md py-1.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-              <span className="material-symbols-outlined text-[16px] text-light-outline">search</span>
-              <input
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Search columns..."
-                className="bg-transparent text-body-sm w-32 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setCommandOpen(true)}
-                className="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant"
-                title="Command Palette (Ctrl+K)"
-              >
-                Ctrl+K
-              </button>
-            </div>
-
-            {activeDatasetId && (
-              <button type="button" onClick={handleRunAnalysis} disabled={analysisBusy} className="diq-btn-secondary py-1.5 px-3 text-label-md">
-                <span className="material-symbols-outlined text-[16px]">{analysisBusy ? 'sync' : 'play_arrow'}</span>
-                <span className="hidden md:inline">{analysisBusy ? 'Analyzing...' : 'Run Pipeline'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setPage('datasets')}
-              className="diq-btn-primary py-1.5 px-3 text-label-md"
-            >
-              <span className="material-symbols-outlined text-[16px]">upload_file</span>
-              <span className="hidden sm:inline">Upload Data</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title="Toggle dark/light theme"
-              aria-label="Toggle dark or light theme"
-              className="p-2 rounded border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
-            >
-              <span className="material-symbols-outlined text-[18px]">{theme === 'dark' ? 'light_mode' : 'dark_mode'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setContextOpen(!contextOpen)}
-              title="Toggle context inspector panel"
-              aria-label="Toggle context and evidence panel"
-              aria-expanded={contextOpen}
-              className={`p-2 rounded border border-light-outline-variant dark:border-dark-outline-variant ${
-                contextOpen ? 'bg-light-primary text-light-on-primary' : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[18px]">dock_to_left</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Body: Persistent Left Sidebar + Content + Optional Context Panel */}
-      <div className="flex-1 max-w-[1600px] w-full mx-auto flex">
-        {sidebarMobileOpen && (
-          <button
-            type="button"
-            aria-label="Close navigation"
-            onClick={() => setSidebarMobileOpen(false)}
-            className="fixed inset-0 top-14 z-30 bg-black/30 lg:hidden"
-          />
-        )}
-        <aside
-          aria-label="Primary navigation"
-          className={`${
-            sidebarMobileOpen ? 'fixed inset-y-14 left-0 z-40 block' : 'hidden'
-          } lg:block w-64 shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg overflow-y-auto`}
-        >
-          <div className="flex flex-col gap-gutter-lg">
-            {NAV_GROUPS.map((grp) => {
-              const isCollapsed = !!collapsedGroups[grp.group];
+    <div className="min-h-screen flex flex-col">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded focus:bg-light-primary focus:text-light-on-primary">Skip to content</a>
+      <header className="diq-topbar">
+        <div className="diq-topbar-inner">
+          <button type="button" onClick={() => navigate('overview')} className="diq-brand shrink-0" aria-label="DecisionIQ overview">
+            <span className="diq-brand-mark material-symbols-outlined text-[22px]" aria-hidden="true">query_stats</span>
+            DecisionIQ
+          </button>
+          <div ref={navRef} className="diq-nav" aria-label="Primary navigation">
+            {NAV_GROUPS.map((group) => {
+              const isActive = activeGroup?.group === group.group;
+              const isOpen = openGroup === group.group;
               return (
-                <div key={grp.group} className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(grp.group)}
-                    aria-expanded={!isCollapsed}
-                    className="flex items-center justify-between px-2 py-1 text-label-sm font-label uppercase tracking-wider text-light-outline dark:text-dark-outline hover:text-light-on-surface"
-                  >
-                    <span>{grp.group}</span>
-                    <span className="material-symbols-outlined text-[15px]">{isCollapsed ? 'expand_more' : 'expand_less'}</span>
+                <div className="relative" key={group.group}>
+                  <button type="button" aria-expanded={isOpen} aria-controls={`nav-${group.group.replace(/ /g, '-')}`} className={`diq-nav-item ${isActive ? 'is-active' : ''}`} onClick={() => setOpenGroup(isOpen ? null : group.group)}>
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">{groupIcons[group.group]}</span>
+                    {group.group}
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">expand_more</span>
                   </button>
-                  {!isCollapsed &&
-                    grp.items.map((item) => {
-                      const active = page === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setPage(item.id);
-                            setSidebarMobileOpen(false);
-                          }}
-                          aria-current={active ? 'page' : undefined}
-                          className={`flex items-center gap-gutter-sm px-2.5 py-2 rounded text-left font-label text-label-md transition-colors duration-state-change ${
-                            active
-                              ? 'bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border-l-2 border-light-primary dark:border-dark-primary'
-                              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high hover:text-light-on-surface'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
-                          <span className="truncate">{item.label}</span>
+                  {isOpen && (
+                    <div id={`nav-${group.group.replace(/ /g, '-')}`} className="diq-menu">
+                      {group.items.map((item) => (
+                        <button key={item.id} type="button" aria-current={page === item.id ? 'page' : undefined} className="diq-menu-item" onClick={() => navigate(item.id)}>
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{item.icon}</span>
+                          <span>{item.label}</span>
+                          {page === item.id && <span className="material-symbols-outlined text-[15px] ml-auto" aria-hidden="true">check</span>}
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
-        </aside>
-
-        <main id="main-content" className="flex-1 min-w-0 px-page-margin py-gutter-xl flex flex-col gap-gutter-xl">
-          {activeDataset?.is_demo && (
-            <div className="flex items-center justify-between gap-gutter-md px-gutter-lg py-gutter-sm rounded-md bg-warning-container/70 text-on-warning-container border border-warning/30">
-              <div className="flex items-center gap-gutter-sm text-body-sm">
-                <span className="material-symbols-outlined text-[18px]">science</span>
-                <span>
-                  <strong>Demo Mode Active:</strong> Exploring isolated sample workspace <strong>{activeDataset.name}</strong>. Real user uploads are stored separately.
-                </span>
-              </div>
-              <button type="button" onClick={() => setPage('datasets')} className="font-label text-label-md underline shrink-0">
-                Upload Own Dataset
-              </button>
-            </div>
-          )}
-
-          {children}
-        </main>
-
-        {/* Collapsible Context Drawer */}
-        {contextOpen && (
-          <aside className="hidden xl:flex w-80 shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg flex-col gap-gutter-lg">
-            <div className="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
-              <h2 className="font-title text-title-md">Context & Evidence</h2>
-              <button type="button" onClick={() => setContextOpen(false)} className="p-1 rounded hover:bg-light-surface-container-low">
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-            {contextDetail ? (
-              <div className="flex flex-col gap-gutter-md">
-                <div>
-                  <div className="font-title text-title-md text-light-primary dark:text-dark-primary">{contextDetail.title}</div>
-                  {contextDetail.subtitle && <p className="text-body-sm text-light-on-surface-variant mt-1">{contextDetail.subtitle}</p>}
-                </div>
-                {contextDetail.methodology && (
-                  <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-                    <div className="font-label text-label-sm uppercase text-light-outline mb-1">Methodology</div>
-                    <p className="text-body-sm">{contextDetail.methodology}</p>
-                  </div>
-                )}
-                {contextDetail.evidence && contextDetail.evidence.length > 0 && (
-                  <div>
-                    <div className="font-label text-label-sm uppercase text-light-outline mb-1">Supporting Evidence</div>
-                    <ul className="list-disc pl-4 space-y-1 text-body-sm">
-                      {contextDetail.evidence.map((ev, i) => (
-                        <li key={i}>{ev}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {contextDetail.nextAction && (
-                  <button
-                    type="button"
-                    onClick={() => setPage(contextDetail.nextAction!.page)}
-                    className="diq-btn-primary w-full"
-                  >
-                    {contextDetail.nextAction.label}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="text-body-sm text-light-on-surface-variant space-y-3">
-                <p>Select any metric, correlation cell, anomaly card, or column to inspect its statistical methodology and supporting evidence.</p>
-                {activeDataset && (
-                  <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container space-y-2">
-                    <div className="font-label text-label-md">Active Dataset</div>
-                    <div className="font-mono text-mono-sm">{activeDataset.name}</div>
-                    <div className="flex items-center justify-between text-body-sm">
-                      <span>Adapter</span>
-                      <StatusBadge status="computed" text={activeDataset.industry} />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </aside>
-        )}
-      </div>
-
-      {/* First-Launch Onboarding Modal */}
-      {onboardingOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="max-w-2xl w-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-card-pad shadow-xl flex flex-col gap-gutter-lg">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="diq-pill bg-success-container text-on-success-container mb-2">From Untrusted Data to Trusted Decisions</span>
-                <h2 className="font-headline text-headline-md">Welcome to DecisionIQ</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  localStorage.setItem('diq_onboarded', '1');
-                  setOnboardingOpen(false);
-                }}
-                className="p-1 rounded hover:bg-light-surface-container-low"
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-            <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              DecisionIQ guides you through an evidence-grounded analytical lifecycle: <strong>Upload → Understand → Validate → Analyze → Predict → Decide → Report</strong>.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
-              <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-                <div className="font-label text-label-md text-light-primary">1. Data Trust</div>
-                <p className="text-body-sm mt-1">Schema inference, contextual business validation, and reversible cleaning.</p>
-              </div>
-              <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-                <div className="font-label text-label-md text-light-secondary">2. Predictive ML</div>
-                <p className="text-body-sm mt-1">Feasibility-gated training, leak-free pipelines, forecasting, and SHAP/PDP.</p>
-              </div>
-              <div className="p-gutter-md rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-                <div className="font-label text-label-md text-warning">3. Decision Studio</div>
-                <p className="text-body-sm mt-1">LP optimization, Monte Carlo scenarios, and reliability trust gates.</p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-gutter-sm">
-              <button
-                type="button"
-                onClick={() => {
-                  localStorage.setItem('diq_onboarded', '1');
-                  setOnboardingOpen(false);
-                  setPage('datasets');
-                }}
-                className="diq-btn-primary"
-              >
-                Load Sample or Upload Dataset
-              </button>
-            </div>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" onClick={() => setCommandOpen(true)} className="diq-icon-button" title="Search commands (Ctrl+K)" aria-label="Open command palette">
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">search</span>
+            </button>
+            <button type="button" onClick={toggleTheme} className="diq-icon-button hidden sm:inline-flex" title="Toggle theme" aria-label="Toggle dark or light theme">
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">{theme === 'dark' ? 'light_mode' : 'dark_mode'}</span>
+            </button>
+            <button type="button" onClick={() => setContextOpen(!contextOpen)} title="Context & evidence" aria-label="Toggle context and evidence panel" aria-expanded={contextOpen} className="diq-icon-button">
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">dock_to_left</span>
+            </button>
+            <button ref={menuButton} type="button" onClick={() => setMobileOpen((v) => !v)} aria-expanded={mobileOpen} aria-controls="mobile-navigation" aria-label="Toggle navigation" className="diq-icon-button min-[1200px]:hidden">
+              <span className="material-symbols-outlined text-[21px]" aria-hidden="true">{mobileOpen ? 'close' : 'menu'}</span>
+            </button>
           </div>
         </div>
+      </header>
+      {mobileOpen && (
+        <>
+          <button type="button" aria-label="Close navigation" onClick={() => { setMobileOpen(false); menuButton.current?.focus(); }} className="fixed inset-0 z-30 bg-black/50 min-[1200px]:hidden" />
+          <nav id="mobile-navigation" className="diq-drawer min-[1200px]:hidden !left-3 !right-auto" aria-label="All workspace modules">
+            <div className="flex items-center justify-between pb-4">
+              <h2 className="font-title text-title-md">Workspace modules</h2>
+              <button type="button" className="diq-icon-button" aria-label="Close navigation" onClick={() => { setMobileOpen(false); menuButton.current?.focus(); }}><span className="material-symbols-outlined" aria-hidden="true">close</span></button>
+            </div>
+            {NAV_GROUPS.map((group) => <section key={group.group} className="mb-4">
+              <p className="text-label-sm uppercase tracking-wider text-light-outline px-3 py-2">{group.group}</p>
+              {group.items.map((item) => <button key={item.id} type="button" onClick={() => navigate(item.id)} className="diq-menu-item" aria-current={page === item.id ? 'page' : undefined}><span className="material-symbols-outlined text-[18px]" aria-hidden="true">{item.icon}</span>{item.label}</button>)}
+            </section>)}
+            <button type="button" onClick={toggleTheme} className="diq-btn-secondary w-full"><span className="material-symbols-outlined" aria-hidden="true">{theme === 'dark' ? 'light_mode' : 'dark_mode'}</span> Switch theme</button>
+          </nav>
+        </>
       )}
-
-      {/* Toast Stack */}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`px-gutter-lg py-gutter-md rounded-md shadow-md border text-body-sm font-label ${
-              t.type === 'error'
-                ? 'bg-light-error-container text-light-on-error-container border-light-error'
-                : t.type === 'success'
-                  ? 'bg-success-container text-on-success-container border-success'
-                  : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-high border-light-outline-variant'
-            }`}
-          >
-            {t.message}
+      <main id="main-content" className="diq-content flex-1">
+        <div className="diq-workspacebar">
+          <div className="flex items-center gap-2 text-body-sm min-w-0">
+            <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">dataset</span>
+            <select aria-label="Select dataset" value={activeDatasetId || ''} onChange={(e) => setActiveDatasetId(e.target.value || null)}>
+              {!activeDatasetId && <option value="">No dataset loaded</option>}
+              {datasets.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.row_count.toLocaleString()}×{d.column_count})</option>)}
+            </select>
+            {activeDataset?.is_demo && <StatusBadge status="warning" text="Sample data" />}
           </div>
-        ))}
-      </div>
+          {!!activeDataset?.versions?.length && <select aria-label="Dataset version" value={activeVersionId || ''} onChange={(e) => setActiveVersionId(e.target.value)}>
+            {activeDataset.versions.map((v) => <option key={v.id} value={v.id}>v{v.version_number} · {v.row_count.toLocaleString()} rows</option>)}
+          </select>}
+          {activeDataset && <select aria-label="Industry adapter" value={activeDataset.industry} onChange={(e) => handleIndustrySwitch(e.target.value)}>
+            {['generic', 'retail', 'banking', 'manufacturing'].map((industry) => <option key={industry} value={industry}>{industry.charAt(0).toUpperCase() + industry.slice(1)}</option>)}
+          </select>}
+          <div className="flex items-center flex-wrap gap-2 sm:ml-auto">
+            {page === 'explorer' && <input value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="Filter columns…" aria-label="Search columns" />}
+            {activeDatasetId && <button type="button" onClick={handleRunAnalysis} disabled={analysisBusy} className="diq-btn-secondary text-label-md">
+              <span className={`material-symbols-outlined text-[16px] ${analysisBusy ? 'animate-spin' : ''}`} aria-hidden="true">{analysisBusy ? 'sync' : 'play_arrow'}</span>
+              {analysisBusy ? 'Analyzing…' : 'Run pipeline'}
+            </button>}
+            {page !== 'overview' && <button type="button" onClick={() => navigate('datasets')} className="diq-btn-secondary text-label-md"><span className="material-symbols-outlined text-[16px]" aria-hidden="true">upload_file</span>Upload data</button>}
+          </div>
+        </div>
+        {page !== 'overview' && <div className="flex items-center gap-2 text-label-md text-light-on-surface-variant mb-4">
+          <button type="button" onClick={() => navigate('overview')} className="hover:text-light-primary">Workspace</button>
+          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">chevron_right</span>{activeGroup?.group}
+          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">chevron_right</span><span className="text-light-on-surface">{activeItem?.label}</span>
+        </div>}
+        {onboardingOpen && page !== 'overview' && <div className="diq-card !p-3 flex items-center justify-between gap-3 mb-5 text-body-sm">
+          <span>Start by uploading your dataset or exploring an isolated sample.</span>
+          <div className="flex gap-2"><button type="button" className="diq-btn-secondary" onClick={() => { dismissOnboarding(); navigate('datasets'); }}>Get started</button><button className="diq-icon-button" type="button" aria-label="Dismiss introduction" onClick={dismissOnboarding}><span className="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+        </div>}
+        <div className="diq-page-enter" key={page}>{children}</div>
+      </main>
 
+      {contextOpen && <aside className="diq-drawer" aria-label="Context and evidence">
+        <div className="flex items-center justify-between mb-5 pb-4 border-b border-light-outline-variant">
+          <h2 className="font-title text-title-md">Context & evidence</h2>
+          <button type="button" onClick={() => setContextOpen(false)} aria-label="Close context panel" className="diq-icon-button"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span></button>
+        </div>
+        {contextDetail ? <div className="space-y-5">
+          <div><h3 className="font-headline text-headline-md">{contextDetail.title}</h3>{contextDetail.subtitle && <p className="text-body-sm text-light-on-surface-variant mt-1">{contextDetail.subtitle}</p>}</div>
+          {contextDetail.methodology && <div className="diq-card !p-4"><h4 className="text-label-md text-light-primary mb-2">Methodology</h4><p className="text-body-sm break-words">{contextDetail.methodology}</p></div>}
+          {!!contextDetail.evidence?.length && <div><h4 className="text-label-md text-light-primary mb-2">Supporting evidence</h4><ul className="list-disc pl-4 space-y-2 text-body-sm break-words">{contextDetail.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+          {contextDetail.nextAction && <button type="button" onClick={() => navigate(contextDetail.nextAction!.page)} className="diq-btn-primary w-full">{contextDetail.nextAction.label}</button>}
+        </div> : <div className="space-y-4 text-body-sm text-light-on-surface-variant">
+          <p>Select a metric, correlation cell or column to inspect the underlying evidence.</p>
+          {activeDataset && <div className="diq-card !p-4 space-y-2"><h3 className="font-title text-title-md text-light-on-surface">{activeDataset.name}</h3><p>{activeDataset.row_count.toLocaleString()} rows · {activeDataset.column_count} columns</p><StatusBadge status="computed" text={activeDataset.industry} /></div>}
+        </div>}
+      </aside>}
+
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm px-2" role="status" aria-live="polite">
+        {toasts.map((t) => <div key={t.id} className={`diq-page-enter px-4 py-3 rounded-xl shadow-xl border text-body-sm font-label ${t.type === 'error' ? 'bg-light-error-container text-light-on-error-container border-light-error' : t.type === 'success' ? 'bg-success-container text-on-success-container border-success/40' : 'bg-light-surface-container-lowest border-light-outline-variant'}`}>{t.message}</div>)}
+      </div>
       <CommandPalette />
     </div>
   );
