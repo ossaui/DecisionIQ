@@ -188,7 +188,6 @@ The earlier Windows 11 CPU-only benchmark (16 GB RAM) measured the following ind
 | Synthetic | 100,000 | 0.040 s | 0.456 s | 0.039 s |
 | Manufacturing | 10,000 | 0.025 s | 0.317 s | 0.035 s |
 | Banking | 45,211 | 0.064 s | 1.064 s | 0.036 s |
-| Legacy Online Retail II | 525,461 | 87.802 s | 5.064 s | 0.035 s |
 
 The default Retail demo has since been replaced with the smaller packaged supermarket dataset. To reproduce a benchmark on your own hardware, see [benchmark scripts](scripts/).
 
