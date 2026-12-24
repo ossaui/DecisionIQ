@@ -7,6 +7,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from decisioniq.utils.retail import is_supermarket_schema
+
 
 class BusinessIntelligenceEngine:
     """Compute grounded KPIs and segment breakdowns across retail, banking, manufacturing, and generic modes."""
@@ -38,6 +40,8 @@ class BusinessIntelligenceEngine:
         }
 
     def _retail_adapter(self, df: pd.DataFrame) -> dict[str, Any]:
+        if is_supermarket_schema(df):
+            return self._supermarket_adapter(df)
         kpis: list[dict[str, Any]] = []
         segments: dict[str, Any] = {}
         cols = set(df.columns)
@@ -129,6 +133,29 @@ class BusinessIntelligenceEngine:
                                   status="not_applicable",
                                   limitations="Cost column is unavailable in dataset; margin cannot be computed without fabricated assumptions."))
 
+        return {"industry": "retail", "kpis": kpis, "segments": segments}
+
+    def _supermarket_adapter(self, df: pd.DataFrame) -> dict[str, Any]:
+        """Use the recorded transaction amounts; do not infer returns or cost."""
+        amount = pd.to_numeric(df["total_amount"], errors="coerce")
+        quantity = pd.to_numeric(df["quantity"], errors="coerce")
+        kpis = [
+            self._kpi("ret_sales", "Recorded Sales Revenue", amount.sum(min_count=1), "currency",
+                      "SUM(total_amount)", ["total_amount"], "sum", limitations="Currency is not specified in the source."),
+            self._kpi("ret_transactions", "Transactions", df["id"].nunique(), "rows", "COUNT(DISTINCT id)", ["id"], "count"),
+            self._kpi("ret_avg_transaction", "Average Transaction Value", amount.mean(), "currency", "AVG(total_amount)", ["total_amount"], "mean"),
+            self._kpi("ret_units", "Units Sold", quantity.sum(min_count=1), "units", "SUM(quantity)", ["quantity"], "sum"),
+            self._kpi("ret_stores", "Stores", df["store"].nunique(), "stores", "COUNT(DISTINCT store)", ["store"], "count"),
+            self._kpi("ret_products", "Products", df["product_id"].nunique(), "products", "COUNT(DISTINCT product_id)", ["product_id"], "count"),
+            self._kpi("ret_gross_margin", "Gross Profit / Margin", None, "%", "(Revenue - Cost) / Revenue", ["total_amount"], "ratio",
+                      status="not_applicable", limitations="The workbook has no observed cost column."),
+            self._kpi("ret_cancellation_rate", "Cancellation Rate", None, "%", "Cancelled transactions / all transactions", ["id"], "rate",
+                      status="not_applicable", limitations="No cancellation or return indicator is supplied."),
+        ]
+        segments: dict[str, Any] = {}
+        for col in ("store", "product_name", "payment_method", "customer_type"):
+            grouped = df.assign(_amount=amount).groupby(col, observed=True)["_amount"].sum(min_count=1).sort_values(ascending=False).head(10)
+            segments[f"revenue_by_{col}"] = [{"segment": str(k), "revenue": round(float(v), 2)} for k, v in grouped.dropna().items()]
         return {"industry": "retail", "kpis": kpis, "segments": segments}
 
     def _banking_adapter(self, df: pd.DataFrame) -> dict[str, Any]:

@@ -1,0 +1,12 @@
+business:
+  industry: retail
+  dataset_name: Supermarket Transactions
+
+profiling:
+  temporal:
+    date_columns:
+      - timestamp
+  relationships:
+    excluded_columns: [id, product_id, customer_id]
+  outliers:
+    excluded_columns: [id, product_id, customer_id]

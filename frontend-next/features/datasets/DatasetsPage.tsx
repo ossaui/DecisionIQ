@@ -12,6 +12,8 @@ export const DatasetsPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadIndustry, setUploadIndustry] = useState('generic');
   const [uploading, setUploading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState<string | null>(null);
+  const busy = uploading || demoLoading !== null;
   const [typeFilter, setTypeFilter] = useState<'all' | 'numeric' | 'categorical' | 'datetime'>('all');
   const [overrides, setOverrides] = useState<Record<string, string>>({});
 
@@ -28,6 +30,7 @@ export const DatasetsPage: React.FC = () => {
   });
 
   const handleFileUpload = async (file: File) => {
+    if (busy) return;
     setUploading(true);
     try {
       const res = await api.uploadDataset(file, activeProjectId, uploadIndustry, true);
@@ -42,16 +45,17 @@ export const DatasetsPage: React.FC = () => {
   };
 
   const handleLoadDemo = async (key: string) => {
-    setUploading(true);
+    if (busy) return;
+    setDemoLoading(key);
     try {
       const res = await api.loadDemo(key);
       await refreshWorkspace();
       setActiveDatasetId(res.dataset.id);
       pushToast('success', `Loaded isolated Demo workspace: ${res.dataset.name}`);
     } catch (err: any) {
-      pushToast('error', err.message);
+      pushToast('error', `Sample loading failed: ${err.message}`);
     } finally {
-      setUploading(false);
+      setDemoLoading(null);
     }
   };
 
@@ -154,7 +158,7 @@ export const DatasetsPage: React.FC = () => {
             />
             <button
               type="button"
-              disabled={uploading}
+              disabled={busy}
               onClick={() => fileInputRef.current?.click()}
               className="px-gutter-md py-gutter-xs rounded bg-light-surface-container-low hover:bg-light-surface-container text-light-primary font-label text-label-md"
             >
@@ -206,8 +210,9 @@ export const DatasetsPage: React.FC = () => {
             <span className="text-label-sm font-label text-light-on-surface-variant">Isolated Sample Workspaces (Demo):</span>
             <div className="flex flex-wrap gap-2">
               {['manufacturing', 'banking', 'retail', 'synthetic'].map((k) => (
-                <button key={k} type="button" disabled={uploading} onClick={() => handleLoadDemo(k)} className="diq-btn-secondary py-1 px-2.5 text-label-sm">
-                  {k.charAt(0).toUpperCase() + k.slice(1)}
+                <button key={k} type="button" disabled={busy} onClick={() => handleLoadDemo(k)} className="diq-btn-secondary py-1 px-2.5 text-label-sm" title={k === 'retail' ? 'Supermarket Transactions · 50,783 rows' : undefined}>
+                  {demoLoading === k && <span className="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">sync</span>}
+                  {demoLoading === k ? 'Loading sample…' : k === 'retail' ? 'Retail · Supermarket' : k.charAt(0).toUpperCase() + k.slice(1)}
                 </button>
               ))}
             </div>

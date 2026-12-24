@@ -1,0 +1,20 @@
+name: Supermarket Transactions
+version: "1.0.0"
+industry: retail
+description: Transaction-level supermarket sales records; currency is unspecified.
+grain: One recorded supermarket transaction
+allow_extra_columns: true
+minimum_rows: 1
+primary_key: [id]
+columns:
+  id: {dtype: string, nullable: false, allow_blank: false, unique: true, severity: critical}
+  timestamp: {dtype: datetime, nullable: false, severity: critical}
+  quantity: {dtype: integer, nullable: false, minimum: 1, severity: high}
+  product_id: {dtype: string, nullable: false, allow_blank: false, severity: high}
+  product_name: {dtype: string, nullable: false, severity: medium}
+  unit_price: {dtype: numeric, nullable: false, minimum: 0, severity: high}
+  total_amount: {dtype: numeric, nullable: false, minimum: 0, severity: critical}
+  store: {dtype: string, nullable: false, allow_blank: false, severity: medium}
+  payment_method: {dtype: string, nullable: false, severity: medium}
+  customer_id: {dtype: string, nullable: true, severity: medium}
+  customer_type: {dtype: string, nullable: true, severity: medium}

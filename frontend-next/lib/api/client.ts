@@ -115,11 +115,22 @@ export const api = {
     fd.append('auto_analyze', String(autoAnalyze));
     return request<{ dataset: DatasetItem; metadata: any }>('/datasets/upload', { method: 'POST', body: fd, signal });
   },
-  loadDemo: (sampleKey: string, signal?: AbortSignal) =>
-    request<{ dataset: DatasetItem; demo_mode: any }>(`/datasets/demo/${encodeURIComponent(sampleKey)}`, {
-      method: 'POST',
-      signal,
-    }),
+  loadDemo: async (sampleKey: string, signal?: AbortSignal) => {
+    // Retail analysis can exceed a single proxy request on a small backend instance.
+    const result = await request<{ dataset: DatasetItem; demo_mode: boolean; analysis_job?: JobStatus }>(
+      `/datasets/demo/${encodeURIComponent(sampleKey)}${query({ background: sampleKey === 'retail' ? true : undefined })}`,
+      { method: 'POST', signal },
+    );
+    let job = result.analysis_job;
+    const deadline = Date.now() + 10 * 60 * 1000;
+    while (job && (job.status === 'pending' || job.status === 'running')) {
+      if (Date.now() > deadline) throw new Error('Analysis is taking longer than expected. Retry the sample to reconnect.');
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      job = await request<JobStatus>(`/jobs/${encodeURIComponent(job.job_id)}`, { signal });
+    }
+    if (job && job.status !== 'completed') throw new Error(job.error || job.message || 'Sample analysis did not finish. Retry the sample.');
+    return result;
+  },
   updateIndustry: (datasetId: string, industry: string, signal?: AbortSignal) =>
     request<{ status: string; dataset_id: string; industry: string }>(
       `/datasets/${encodeURIComponent(datasetId)}/industry${query({ industry })}`,
