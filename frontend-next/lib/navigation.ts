@@ -1,5 +1,8 @@
 import type { NavPage } from '@/types/decisioniq';
 
+// This primary action is intentionally separate from the dropdown groups.
+export const AI_ANALYST_NAV_ITEM = { id: 'ai_analyst', label: 'AI Analyst', icon: 'auto_awesome' } as const;
+
 export const NAV_GROUPS: Array<{
   group: string;
   items: Array<{ id: NavPage; label: string; icon: string }>;
@@ -52,7 +55,6 @@ export const NAV_GROUPS: Array<{
   {
     group: 'Resources',
     items: [
-      { id: 'ai_analyst', label: 'AI Analyst & SQL', icon: 'auto_awesome' },
       { id: 'reports', label: 'Automated Reports', icon: 'description' },
       { id: 'benchmark', label: 'Benchmarks', icon: 'speed' },
       { id: 'docs', label: 'User Guide', icon: 'menu_book' },

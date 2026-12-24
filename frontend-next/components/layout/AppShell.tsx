@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CommandPalette, NAV_GROUPS } from '@/components/CommandPalette';
+import { CommandPalette } from '@/components/CommandPalette';
+import { AI_ANALYST_NAV_ITEM, NAV_GROUPS } from '@/lib/navigation';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
@@ -26,7 +27,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navRef = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const activeGroup = NAV_GROUPS.find((group) => group.items.some((item) => item.id === page));
-  const activeItem = activeGroup?.items.find((item) => item.id === page);
+  const analystActive = page === AI_ANALYST_NAV_ITEM.id;
+  const activeItem = analystActive ? AI_ANALYST_NAV_ITEM : activeGroup?.items.find((item) => item.id === page);
 
   const navigate = (id: NavPage) => {
     setPage(id);
@@ -142,17 +144,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               );
             })}
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="diq-header-actions ml-auto flex items-center gap-2">
+            <button type="button" onClick={() => navigate(AI_ANALYST_NAV_ITEM.id)} className="diq-analyst-button" aria-label={AI_ANALYST_NAV_ITEM.label} aria-current={analystActive ? 'page' : undefined} title="Open AI Analyst">
+              <span className="material-symbols-outlined text-[18px] diq-analyst-icon" aria-hidden="true">{AI_ANALYST_NAV_ITEM.icon}</span>
+              <span className="diq-analyst-label">{AI_ANALYST_NAV_ITEM.label}</span>
+            </button>
             <button type="button" onClick={() => setCommandOpen(true)} className="diq-icon-button" title="Search commands (Ctrl+K)" aria-label="Open command palette">
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">search</span>
             </button>
-            <button type="button" onClick={toggleTheme} className="diq-icon-button hidden sm:inline-flex" title="Toggle theme" aria-label="Toggle dark or light theme">
+            <button type="button" onClick={toggleTheme} className="diq-icon-button diq-theme-toggle" title="Toggle theme" aria-label="Toggle dark or light theme">
               <span className="material-symbols-outlined text-[19px]" aria-hidden="true">{theme === 'dark' ? 'light_mode' : 'dark_mode'}</span>
             </button>
             <button type="button" onClick={() => setContextOpen(!contextOpen)} title="Context & evidence" aria-label="Toggle context and evidence panel" aria-expanded={contextOpen} className="diq-icon-button">
               <span className="material-symbols-outlined text-[19px]" aria-hidden="true">dock_to_left</span>
             </button>
-            <button ref={menuButton} type="button" onClick={() => setMobileOpen((v) => !v)} aria-expanded={mobileOpen} aria-controls="mobile-navigation" aria-label="Toggle navigation" className="diq-icon-button min-[1200px]:hidden">
+            <button ref={menuButton} type="button" onClick={() => setMobileOpen((v) => !v)} aria-expanded={mobileOpen} aria-controls="mobile-navigation" aria-label="Toggle navigation" className="diq-icon-button diq-mobile-menu-button">
               <span className="material-symbols-outlined text-[21px]" aria-hidden="true">{mobileOpen ? 'close' : 'menu'}</span>
             </button>
           </div>
@@ -160,12 +166,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </header>
       {mobileOpen && (
         <>
-          <button type="button" aria-label="Close navigation" onClick={() => { setMobileOpen(false); menuButton.current?.focus(); }} className="fixed inset-0 z-30 bg-black/50 min-[1200px]:hidden" />
-          <nav id="mobile-navigation" className="diq-drawer min-[1200px]:hidden !left-3 !right-auto" aria-label="All workspace modules">
+          <button type="button" aria-label="Close navigation" onClick={() => { setMobileOpen(false); menuButton.current?.focus(); }} className="fixed inset-0 z-30 bg-black/50 min-[1280px]:hidden" />
+          <nav id="mobile-navigation" className="diq-drawer min-[1280px]:hidden !left-3 !right-auto" aria-label="All workspace modules">
             <div className="flex items-center justify-between pb-4">
               <h2 className="font-title text-title-md">Workspace modules</h2>
               <button type="button" className="diq-icon-button" aria-label="Close navigation" onClick={() => { setMobileOpen(false); menuButton.current?.focus(); }}><span className="material-symbols-outlined" aria-hidden="true">close</span></button>
             </div>
+            <button type="button" className="diq-menu-item mb-4" aria-current={analystActive ? 'page' : undefined} onClick={() => navigate(AI_ANALYST_NAV_ITEM.id)}><span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">{AI_ANALYST_NAV_ITEM.icon}</span>{AI_ANALYST_NAV_ITEM.label}</button>
             {NAV_GROUPS.map((group) => <section key={group.group} className="mb-4">
               <p className="text-label-sm uppercase tracking-wider text-light-outline px-3 py-2">{group.group}</p>
               {group.items.map((item) => <button key={item.id} type="button" onClick={() => navigate(item.id)} className="diq-menu-item" aria-current={page === item.id ? 'page' : undefined}><span className="material-symbols-outlined text-[18px]" aria-hidden="true">{item.icon}</span>{item.label}</button>)}
@@ -213,7 +220,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
         {page !== 'overview' && <div className="flex items-center gap-2 text-label-md text-light-on-surface-variant mb-4">
           <button type="button" onClick={() => navigate('overview')} className="hover:text-light-primary">Workspace</button>
-          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">chevron_right</span>{activeGroup?.group}
+          {activeGroup && <><span className="material-symbols-outlined text-[14px]" aria-hidden="true">chevron_right</span>{activeGroup.group}</>}
           <span className="material-symbols-outlined text-[14px]" aria-hidden="true">chevron_right</span><span className="text-light-on-surface">{activeItem?.label}</span>
         </div>}
         {onboardingOpen && page !== 'overview' && <div className="diq-card !p-3 flex items-center justify-between gap-3 mb-5 text-body-sm">
