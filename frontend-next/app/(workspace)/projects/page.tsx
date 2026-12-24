@@ -1,5 +1,7 @@
 import { ProjectsPage } from '@/features/resources/ResourcesPages';
 
+import { RequireAuth } from '@/providers/auth';
+
 export default function Page() {
-  return <ProjectsPage />;
+  return <RequireAuth><ProjectsPage /></RequireAuth>;
 }

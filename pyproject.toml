@@ -19,7 +19,11 @@ dependencies = [
     "pydantic>=2,<3",
     "pandera[pandas]",
     "psutil",
-    "openpyxl"
+    "openpyxl",
+    "argon2-cffi>=23.1",
+    "PyJWT>=2.8,<3",
+    "psycopg[binary]>=3.1,<4",
+    "python-dotenv"
 ]
 
 [project.optional-dependencies]

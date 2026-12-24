@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBadge } from '@/components/StatusBadge';
-import { api } from '@/lib/api/client';
+import { api, ApiError } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
 
 export const DatasetsPage: React.FC = () => {
@@ -11,6 +11,8 @@ export const DatasetsPage: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadIndustry, setUploadIndustry] = useState('generic');
+  const personalDatasets = datasets.filter(d => !d.is_demo);
+  const [duplicateId, setDuplicateId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [demoLoading, setDemoLoading] = useState<string | null>(null);
   const busy = uploading || demoLoading !== null;
@@ -31,6 +33,7 @@ export const DatasetsPage: React.FC = () => {
 
   const handleFileUpload = async (file: File) => {
     if (busy) return;
+    setDuplicateId(null);
     setUploading(true);
     try {
       const res = await api.uploadDataset(file, activeProjectId, uploadIndustry, true);
@@ -38,8 +41,11 @@ export const DatasetsPage: React.FC = () => {
       setActiveDatasetId(res.dataset.id);
       pushToast('success', `Ingested & profiled ${res.dataset.name} (${res.dataset.row_count.toLocaleString()} rows).`);
     } catch (err: any) {
-      pushToast('error', `Upload failed: ${err.message}`);
+      if (err instanceof ApiError && err.status === 409 && err.detail && typeof err.detail === 'object' && 'dataset_id' in err.detail) {
+        setDuplicateId(String(err.detail.dataset_id));
+      } else pushToast('error', `Upload failed: ${err.message}`);
     } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setUploading(false);
     }
   };
@@ -60,8 +66,10 @@ export const DatasetsPage: React.FC = () => {
   };
 
   const handleDeleteDataset = async (id: string, name: string) => {
+    if (!window.confirm(`Permanently remove "${name}" and its analysis history?`)) return;
     try {
       await api.deleteDataset(id);
+      if (duplicateId === id) setDuplicateId(null);
       if (activeDatasetId === id) setActiveDatasetId(null);
       await refreshWorkspace();
       pushToast('info', `Deleted dataset: ${name}`);
@@ -71,7 +79,7 @@ export const DatasetsPage: React.FC = () => {
   };
 
   const handleSaveOverrides = async () => {
-    if (!activeDatasetId) return;
+    if (!activeDatasetId || activeDataset?.is_demo) return;
     try {
       await api.saveSemanticOverrides(activeDatasetId, overrides);
       await semanticQ.refetch();
@@ -220,43 +228,24 @@ export const DatasetsPage: React.FC = () => {
         </article>
       </section>
 
-      {/* Registered Datasets List */}
-      {datasets.length > 0 && (
-        <section className="diq-card flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md">Persisted Workspace Datasets ({datasets.length})</h2>
-          <div className="flex flex-wrap gap-2">
-            {datasets.map((d) => (
-              <div
-                key={d.id}
-                className={`diq-pill border flex items-center gap-1.5 pr-1.5 ${
-                  d.id === activeDatasetId
-                    ? 'bg-light-primary text-light-on-primary border-light-primary'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveDatasetId(d.id)}
-                  className="flex items-center gap-1.5"
-                >
-                  <span>{d.name}</span>
-                  <span className="font-mono text-mono-sm opacity-80">{d.row_count.toLocaleString()}r</span>
-                  {d.is_demo && <span className="text-[10px] uppercase px-1.5 rounded bg-warning-container text-on-warning-container">Demo</span>}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteDataset(d.id, d.name)}
-                  aria-label={`Delete ${d.name}`}
-                  title={`Delete ${d.name}`}
-                  className="ml-0.5 rounded-full p-0.5 opacity-75 hover:opacity-100 hover:bg-black/15"
-                >
-                  <span className="material-symbols-outlined text-[13px] block" aria-hidden="true">close</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {duplicateId && <section className="diq-card border border-amber-500/40 flex flex-col gap-3" role="alert">
+        <h2 className="font-title text-title-md">This dataset is already in your workspace.</h2>
+        <p className="text-body-sm text-light-on-surface-variant">Remove the existing copy to upload it again, or continue exploring the saved dataset.</p>
+        <div className="flex flex-wrap gap-2"><button className="diq-btn-primary" onClick={() => { setActiveDatasetId(duplicateId); setDuplicateId(null); }}>Open existing dataset</button><button className="diq-btn-secondary" onClick={() => handleDeleteDataset(duplicateId, personalDatasets.find(d => d.id === duplicateId)?.name || 'existing dataset')}>Remove existing dataset</button></div>
+      </section>}
+      <section className="diq-card flex flex-col gap-gutter-md">
+        <div className="flex justify-between items-center"><h2 className="font-title text-title-md">My saved datasets ({personalDatasets.length})</h2><span className="text-label-sm text-light-on-surface-variant flex items-center gap-1"><span className="material-symbols-outlined text-[16px]">lock</span>Private</span></div>
+        {personalDatasets.length === 0 ? <p className="text-body-sm text-light-on-surface-variant">Your uploaded datasets will appear here. You can return to them whenever you sign in.</p> :
+        <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+          {personalDatasets.map(d => <div key={d.id} className="flex flex-wrap items-center gap-3 justify-between py-3">
+            <button className="flex items-center gap-3 min-w-0 text-left" onClick={() => setActiveDatasetId(d.id)}>
+              <span className="material-symbols-outlined p-2 rounded-lg bg-light-surface-container dark:bg-dark-surface-container text-light-primary">dataset</span>
+              <span className="min-w-0"><span className="block text-body-md font-semibold break-all">{d.name}</span><span className="block text-label-sm text-light-on-surface-variant">{d.row_count.toLocaleString()} rows · {d.column_count} columns{d.id === activeDatasetId ? ' · Active' : ''}</span></span>
+            </button>
+            <div className="flex gap-2"><button className="diq-btn-secondary" onClick={() => { setActiveDatasetId(d.id); setPage('explorer'); }}>Open</button><button className="diq-btn-secondary text-red-400" aria-label={`Delete ${d.name}`} onClick={() => handleDeleteDataset(d.id, d.name)}><span className="material-symbols-outlined text-[16px]">delete</span>Remove</button></div>
+          </div>)}
+        </div>}
+      </section>
 
       {/* Schema & Semantic Auto-Profile Table */}
       {structCols.length > 0 && (
@@ -278,7 +267,7 @@ export const DatasetsPage: React.FC = () => {
                 </button>
               ))}
             </div>
-            <button type="button" onClick={handleSaveOverrides} className="diq-btn-secondary py-1.5 px-3 text-label-md">
+            <button type="button" disabled={activeDataset?.is_demo} onClick={handleSaveOverrides} className="diq-btn-secondary py-1.5 px-3 text-label-md">
               Save Semantic Overrides
             </button>
           </div>
@@ -309,6 +298,7 @@ export const DatasetsPage: React.FC = () => {
                       </td>
                       <td className="px-gutter-lg py-gutter-md">
                         <select
+                          disabled={activeDataset?.is_demo}
                           aria-label={`Semantic role for ${col.column_name}`}
                           value={currentRole}
                           onChange={(e) => setOverrides((prev) => ({ ...prev, [col.column_name]: e.target.value }))}

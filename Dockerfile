@@ -16,6 +16,8 @@ COPY src/ ./src/
 COPY backend/ ./backend/
 COPY configs/ ./configs/
 COPY data/demo/retail_supermarket.parquet ./data/demo/retail_supermarket.parquet
+COPY data/external/ ./data/external/
+COPY data/synthetic/ ./data/synthetic/
 RUN pip install --no-cache-dir -e . \
     fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost \
     chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil

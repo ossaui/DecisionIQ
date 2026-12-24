@@ -4,7 +4,7 @@
 
 [**Try the live application**](https://decisioniq.amplify.app/) · [**API reference**](docs/API_REFERENCE.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Methodology**](docs/STATISTICAL_METHODOLOGY.md)
 
-| 24 workspace routes | 203 backend tests passed¹ | 4 sample workspaces |
+| 24 workspace routes | 213 backend tests passed¹ | 4 sample workspaces |
 | :---: | :---: | :---: |
 | Next.js + FastAPI | Verified locally | Retail, banking, manufacturing & synthetic |
 
@@ -74,11 +74,11 @@ flowchart TB
     API --> ING[Ingestion & validation]
     API --> ML[Statistical and ML engines]
     API --> DEC[Decision engineering]
-    ING --> RAW[Raw file snapshots]
-    ING --> DB[(SQLite workspace metadata)]
-    ING --> PQ[(Parquet dataset versions)]
-    ML --> PQ
-    DEC --> PQ
+    API --> AUTH[Argon2id + revocable JWT sessions]
+    AUTH --> DB[(SQLite / PostgreSQL: users, datasets, versions, artifacts)]
+    ING --> DB
+    ML --> DB
+    DEC --> DB
     API --> AI[Grounded AI Analyst]
     AI --> DUCK[DuckDB analysis]
     AI -. optional .-> LLM[OpenAI-compatible API]
@@ -87,8 +87,8 @@ flowchart TB
 | Layer | Stack |
 |---|---|
 | Frontend | Next.js 16 App Router, React, TypeScript, Tailwind CSS, TanStack Query, Recharts and ECharts |
-| Backend | Python, FastAPI, Pydantic, SQLAlchemy |
-| Data processing | pandas, NumPy, DuckDB, PyArrow, SQLite |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy, Argon2id, JWT |
+| Data processing | pandas, NumPy, DuckDB, PyArrow, SQLite / PostgreSQL |
 | Statistics & ML | SciPy, statsmodels, scikit-learn, XGBoost |
 | Deployment | AWS Amplify (static frontend) + Render (Python API); optional Docker Compose |
 | Validation & testing | Pandera, pytest, TypeScript checks, route tests and GitHub Actions |
@@ -135,6 +135,20 @@ For frontend hot reload, run `npm run dev` in `frontend-next/` in a second termi
 
 **Docker alternative:** from the repository root, run `docker compose up --build -d` and open http://localhost:8000/. Compose mounts the local data, report and log directories. Its default environment file is `.env.example`; configure a private local override if you need provider secrets.
 
+## Accounts and personal workspaces
+
+The Overview and four packaged samples remain public. Uploading a personal dataset or opening Projects / Datasets & Upload requires an account. Sign up with your email and a unique password of at least 12 characters, then return to the upload page. Your saved datasets are available when you sign in again; duplicates of the same exact file are rejected within your account using SHA-256, while other users can upload their own copy. Removing a personal dataset permanently removes its database-backed raw bytes, versions and analytical artifacts, and allows re-upload.
+
+All personal dataset, version, report and job endpoints enforce authenticated ownership. Packaged samples are read-only: exploratory computations are available, but transformations, saved views and persistent edits require a personal dataset. Sessions are eight-hour signed bearer tokens, revocable on logout; the frontend holds them in session storage for the current browser tab. Sign-in is rate limited per API process.
+
+| Backend variable | Purpose |
+|---|---|
+| `JWT_SECRET_KEY` | Stable random signing secret (at least 32 characters); required in production. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Never put it in Amplify or GitHub. |
+| `DATABASE_URL` | Durable SQLAlchemy PostgreSQL URL (e.g. `postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require`). Standard `postgresql://` / `postgres://` URLs are accepted. Blank uses SQLite. |
+| `DECISIONIQ_DB_PATH` | Local SQLite file when DATABASE_URL is not set (default `data/warehouse/decisioniq.db`). |
+
+New raw uploads and Parquet snapshots are stored inside the database, alongside metadata and artifacts, so an external PostgreSQL database can preserve them after a Render restart. Existing unowned private records are quarantined rather than assigned to a new account; arrange a verified migration/export if needed. Configure backups, storage and retention policies before accepting customer data.
+
 ## Configure the AI Analyst (optional)
 
 The deterministic analyst works without a paid LLM key. To enable natural-language refinement, copy `.env.example` to a local, untracked `.env` for non-Docker local development, or set the variables in the backend host's environment.
@@ -159,13 +173,13 @@ The current public demo uses a split deployment.
 | Blueprint: [`render.yaml`](render.yaml) | Root: `frontend-next/` |
 | Python runtime; start command: `uvicorn decisioniq.api.main:app --host 0.0.0.0 --port $PORT` | Framework: Next.js; build: `npm ci && npm run build` |
 | Health check: `/api/v1/health` | Static export: `out/` |
-| Set `DECISIONIQ_CORS_ORIGINS` to the actual frontend origin. Keep LLM secrets on this service. | Set `NEXT_PUBLIC_API_BASE` to your backend's HTTPS URL plus `/api/v1`. |
+| Configure `DATABASE_URL`, a stable `JWT_SECRET_KEY`, and `DECISIONIQ_CORS_ORIGINS` for the actual frontend origin. Keep LLM secrets on this service. | Set `NEXT_PUBLIC_API_BASE` to your backend's HTTPS URL plus `/api/v1`. |
 
 The checked-in Blueprint defines OpenAI defaults; if you use Groq or another provider, verify the backend environment values after any Blueprint synchronization. Frontend API URLs are compiled at build time. See the [deployment guide](docs/DEPLOYMENT.md) for local hosting and Docker details.
 
 ## Validation & reproducibility
 
-¹ **Last verified local run for the supermarket demo change:** 203 backend pytest tests passed, three frontend route tests passed, TypeScript checks and the static production build succeeded (27 output routes). A local browser test verified loading the full supermarket sample.
+¹ **Last verified local run for the account update:** 213 backend pytest tests passed (all 203 original cases plus 10 account, isolation, duplicate, persistence, job, SQL sandbox and CORS cases). One PostgreSQL integration case was skipped locally because a PostgreSQL server was not available; GitHub CI has a dedicated PostgreSQL service to run it. Three frontend route tests, TypeScript checks and the 28-route static build passed. The browser verified the full account/upload/delete/re-upload flow. The existing supermarket test still verified all 50,783 rows.
 
 Run the checks yourself:
 
@@ -227,8 +241,8 @@ DecisionIQ/
 
 DecisionIQ is an analytical **prototype**, not a certified multi-tenant production platform.
 
-- **Security:** account authentication, resource ownership isolation and commercial upload entitlements are planned, not implemented in this release. Do not upload personal, confidential or regulated data to the shared public demo.
-- **Persistence:** SQLite metadata and Parquet/raw files use the backend filesystem. Configure durable, private storage and backups before onboarding customers; ephemeral hosting can lose runtime data.
+- **Security:** account authentication, password hashing, scoped access and duplicate checks are implemented; email verification, password recovery, distributed rate limiting, deeper infrastructure hardening and an independent security audit remain necessary before commercialization. Browser bearer tokens are accessible to JavaScript; deploy a restrictive CSP and HTTPS. Do not upload regulated or confidential data until privacy controls and provider arrangements are reviewed.
+- **Persistence:** local SQLite depends on its filesystem; use a durable PostgreSQL database in production. Back up the database and monitor storage growth, memory and connection limits. Existing unowned legacy files are not automatically migrated or claimed.
 - **Resource constraints:** high-volume ingestion, training and analysis may exceed free hosting limits. Background sample analysis helps avoid request timeouts but does not eliminate CPU or memory requirements.
 - **Statistical interpretation:** associations are not causal evidence; forecasts and scenario outcomes depend on data quality, validation design and assumptions. Missing inputs are marked as unavailable or assumption-based.
 - **Extensions:** external BI connectors, account-based usage quotas and payment workflows are future scope, not current features.

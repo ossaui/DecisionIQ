@@ -234,7 +234,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 @media(max-width: 1279px) { .diq-nav { display: none; } .diq-icon-button.diq-mobile-menu-button { display: inline-flex; } }
 @media(max-width: 639px) { .diq-icon-button.diq-theme-toggle { display: none; } }
 @media(max-width: 479px) { .diq-analyst-button { width: 39px; padding: 0; } .diq-analyst-label { display: none; } }
-@media(max-width: 359px) { .diq-topbar-inner .diq-brand { font-size: 0; gap: 0; } .diq-header-actions { gap: 6px; } }
+@media(max-width: 420px) { .diq-topbar-inner .diq-brand { font-size: 0; gap: 0; } .diq-header-actions { gap: 6px; } }
 @media(max-width: 600px) { .diq-topbar-inner { gap: 8px; padding: 0 16px; min-height: 60px; } .diq-content { padding: 18px 16px; } .diq-metric-card { min-height: 150px; } .diq-drawer { top: 70px; } }
 @media(prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
