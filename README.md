@@ -1,161 +1,237 @@
-# DecisionIQ — Universal Data Intelligence & Decision Engineering Platform
+# DecisionIQ
 
-> **From Untrusted Data to Trusted Decisions.**
+**Data quality, predictive analytics & decision support — from unreliable inputs to evidence-backed decisions.**
 
-DecisionIQ is an industry-agnostic, full-stack data intelligence, predictive modeling, and prescriptive decision engineering platform. The backend uses **FastAPI**, **DuckDB**, **Scikit-learn / XGBoost**, and **SciPy**. The frontend uses **Next.js 16 App Router**, **TypeScript**, **Recharts**, and the **DecisionIQ Precision** design system.
+[**Try the live application**](https://decisioniq.amplify.app/) · [**API reference**](docs/API_REFERENCE.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Methodology**](docs/STATISTICAL_METHODOLOGY.md)
 
-Phase 2 migrated the frontend from React + Vite to Next.js. Apache ECharts remains temporarily for the existing charts and is scheduled for removal in Phase 3. The Python engines and the `/api/v1` contract are unchanged.
+| 24 workspace routes | 203 backend tests passed¹ | 4 sample workspaces |
+| :---: | :---: | :---: |
+| Next.js + FastAPI | Verified locally | Retail, banking, manufacturing & synthetic |
 
----
+## Why DecisionIQ?
 
-## Key Capabilities
+A model can be accurate on paper and still support a poor business decision when its inputs contain missing values, duplicate records, inconsistent definitions, leakage or unstable assumptions.
 
-- **Universal Ingestion (`src/decisioniq/ingestion/`):** CSV (encoding, delimiter, and header auto-detection + chunking), multi-sheet Excel, Parquet, JSON/NDJSON, SQLite, and read-only SQL connections. Raw uploads are SHA-256 hashed and preserved separately.
-- **Semantic & Data Trust (`src/decisioniq/semantic/`, `validation/`, `consistency/`, `transformation/`):**
-  - Probabilistic column role inference with confidence scores, evidence, and user overrides.
-  - 7-dimension Data Quality scoring distinguishing **measured** quality from **inferred proxies**.
-  - Visual Data Contract Builder + Contextual Business Validation (`RET001`/`RET002`, bad-debt, zero-price, manual adjustments) with auditable rule exceptions.
-  - Consistency & reconciliation engine + reversible transformation pipeline (`Preview`, `Apply`, `Rollback`).
-  - Version-to-version drift monitoring (PSI, KS test, Wasserstein distance, Jensen-Shannon divergence).
-- **Analytical & Business Intelligence (`src/decisioniq/profiling/`, `business/`):**
-  - 7-module Universal Profiler + bootstrap CIs, assumption-checked group comparisons (t-test, Welch, Mann-Whitney U, ANOVA, Kruskal-Wallis), Mutual Information, target leakage screening, Isolation Forest + LOF anomalies, temporal change-points, and industry adapters (`retail`, `banking`, `manufacturing`, `generic`).
-- **Predictive & Explainable ML (`src/decisioniq/ml/`):**
-  - Feasibility & leakage gates, leak-free `ColumnTransformer` pipelines, baseline + tree/boosting leaderboards, time-series forecasting with 80%/95% intervals, permutation importance, 1D PDP, local row explanations, and Model Cards.
-- **Prescriptive Decision Studio (`src/decisioniq/decision/`):**
-  - Interactive What-If & Monte Carlo simulation, Tornado sensitivity, HiGHS Linear Programming resource allocation, and perturbation-tested Decision Trust Gates.
-- **Grounded AI Analyst & Reporting (`src/decisioniq/ai/`, `reporting/`):**
-  - Read-only DuckDB SQL firewall + deterministic insight synthesis (works 100% offline; optional LLM polish via `.env`) + `PDF`, `HTML`, `XLSX`, `CSV`, and `JSON` report exports.
+DecisionIQ helps analysts investigate **whether data is reliable enough to use, what it reveals, and how sensitive a proposed decision is to uncertainty**. It combines statistical analysis, data contracts, machine learning and decision simulation in one interactive workspace rather than treating each step as a separate tool.
 
----
+## Explore the workflow
 
-## Local Setup & Start Commands (Windows PowerShell)
+1. **Ingest** a file or load an isolated sample workspace. Inspect its schema, inferred column roles and raw snapshot.
+2. **Validate** the data against contracts and business rules. Investigate missingness, anomalies, duplicates, consistency and drift.
+3. **Analyze** relationships, temporal patterns, segment-level KPIs and possible drivers. Distinguish association from causation.
+4. **Predict** where the data supports an appropriate task. Compare trained models against baselines using held-out evaluation.
+5. **Decide** by changing scenario assumptions, simulating uncertainty and checking stability before recommending an action.
+6. **Explain** findings through the AI Analyst, evidence-backed reports and exportable summaries.
 
-### 1. Clone & Install the Backend
+```mermaid
+flowchart LR
+    A[CSV / Excel / Parquet / JSON / SQLite] --> B[Ingestion & schema inference]
+    B --> C[Data trust & validation]
+    C --> D[Statistical & business analysis]
+    D --> E[Predictive modeling]
+    D --> F[Scenario simulation]
+    E --> F
+    F --> G[Decision trust gates]
+    C --> H[AI Analyst & reports]
+    D --> H
+    E --> H
+    G --> H
+```
+
+## What you can do
+
+| Module | Capabilities |
+|---|---|
+| **Data ingestion & explorer** | CSV encoding and delimiter detection, multi-sheet Excel, Parquet, JSON/NDJSON, SQLite, pagination and column inspection. Raw files are hashed with SHA-256 before archiving. |
+| **Data trust** | Semantic role inference with confidence and overrides; seven-dimension quality scoring; data contracts, business rules, contextual exceptions and reconciliation. Preview and apply reversible transforms; compare versions for drift. |
+| **Statistical intelligence** | Distribution profiles, correlations, group-comparison tests with assumption checks, bootstrap intervals, feature relationships, missingness, outliers and temporal analysis. |
+| **Business intelligence** | Retail, banking, manufacturing and generic adapters; segment-level metrics and diagnostics with documented limitations. |
+| **Predictive intelligence** | Feasibility and leakage checks, train/validation/test separation, baseline and tree/boosting model comparisons, clustering, backtested forecasting and explainability tools. |
+| **Decision Studio** | Interactive what-if scenarios, Monte Carlo uncertainty estimates, sensitivity analysis, constrained allocation via linear programming and decision reliability gates. |
+| **AI Analyst & reporting** | Grounded summaries from computed evidence and dataset-scoped DuckDB queries; optional OpenAI-compatible LLM refinement. Export PDF, HTML, XLSX, CSV and JSON reports. |
+
+## Try the sample workspaces
+
+Open [DecisionIQ](https://decisioniq.amplify.app/) and choose a sample from **Overview** or **Datasets & Upload**.
+
+| Sample | Dataset | Example question |
+|---|---|---|
+| Retail · Supermarket | **50,783 transactions × 11 columns** | Which stores and product groups contribute most to recorded sales? What if demand or pricing changes? |
+| Manufacturing | AI4I predictive maintenance, 10,000 rows | Which sensor patterns are associated with machine failures? |
+| Banking | Bank marketing, 45,211 rows | Which segments are associated with campaign conversion, and what information might leak the outcome? |
+| Synthetic | Small transaction sample | How do ingestion, validation and profiling behave on a simple dataset? |
+
+The supermarket sample preserves all 50,783 records in a roughly **1 MB Parquet file** with replaced identifiers and store labels. Retail sample analysis runs as a background job to avoid holding one long browser request. See [dataset provenance and limitations](data/demo/README.md).
+
+**Retail scenario example:** demand and price changes can be evaluated using the recorded transactions. Because the source does not contain observed costs or cancellations, contribution estimates depend on an explicitly assumed cost ratio; profit and return rates are not treated as observed facts.
+
+## Architecture & technology
+
+```mermaid
+flowchart TB
+    U[Browser] --> FE[Next.js static frontend]
+    FE -->|REST / api/v1| API[FastAPI backend]
+    API --> ING[Ingestion & validation]
+    API --> ML[Statistical and ML engines]
+    API --> DEC[Decision engineering]
+    ING --> RAW[Raw file snapshots]
+    ING --> DB[(SQLite workspace metadata)]
+    ING --> PQ[(Parquet dataset versions)]
+    ML --> PQ
+    DEC --> PQ
+    API --> AI[Grounded AI Analyst]
+    AI --> DUCK[DuckDB analysis]
+    AI -. optional .-> LLM[OpenAI-compatible API]
+```
+
+| Layer | Stack |
+|---|---|
+| Frontend | Next.js 16 App Router, React, TypeScript, Tailwind CSS, TanStack Query, Recharts and ECharts |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy |
+| Data processing | pandas, NumPy, DuckDB, PyArrow, SQLite |
+| Statistics & ML | SciPy, statsmodels, scikit-learn, XGBoost |
+| Deployment | AWS Amplify (static frontend) + Render (Python API); optional Docker Compose |
+| Validation & testing | Pandera, pytest, TypeScript checks, route tests and GitHub Actions |
+
+## Get started locally
+
+**Prerequisites:** Python 3.11+ (3.12 recommended), Node.js 22, npm and Git.
+
+### 1. Install the backend
+
+Commands for Windows PowerShell (use `source .venv/bin/activate` on macOS/Linux):
 
 ```powershell
 git clone https://github.com/ossaui/DecisionIQ.git
 cd DecisionIQ
-pip install -e .
-pip install fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e . pytest fastapi uvicorn python-multipart python-dotenv sqlalchemy scikit-learn xgboost chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil
 ```
 
-### 2. Install the Next.js Frontend
+The explicit dependency list matches the app's runtime configuration. The checked-in `requirements.txt` is a historical Windows environment export, not a portable installation file.
+
+### 2. Install and build the frontend
 
 ```powershell
 cd frontend-next
-npm install
-cd ..
-```
-
-### 3. Start the Application
-
-**Option A — Single-Server Mode (FastAPI serves the Next.js static export and the API on port `8000`):**
-
-```powershell
-cd frontend-next
+npm ci
 npm run build
 cd ..
-python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- Application UI: `http://127.0.0.1:8000/`
-- Health check: `http://127.0.0.1:8000/api/v1/health`
-- OpenAPI Swagger UI: `http://127.0.0.1:8000/docs`
-
-**Option B — Separate Dev Servers (hot reload for the frontend and backend):**
-
-- Terminal 1 (Backend):
-  ```powershell
-  python -m uvicorn decisioniq.api.main:app --reload --host 127.0.0.1 --port 8000
-  ```
-- Terminal 2 (Frontend):
-  ```powershell
-  cd frontend-next
-  npm run dev
-  ```
-  Open `http://127.0.0.1:3000/`.
-
-The dev client calls `http://127.0.0.1:8000/api/v1` by default. The backend CORS default includes port 3000. If your `.env` sets `DECISIONIQ_CORS_ORIGINS`, add `http://localhost:3000,http://127.0.0.1:3000`.
-
-### 4. Docker Compose (Optional)
+### 3. Start DecisionIQ
 
 ```powershell
-copy .env.example .env
-docker compose up --build -d
+python -m uvicorn decisioniq.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-The Dockerfile builds the Next.js static export and copies it into the Python image. FastAPI serves it at `/`.
+- **Workspace:** http://127.0.0.1:8000/
+- **Swagger API:** http://127.0.0.1:8000/docs
+- **Health check:** http://127.0.0.1:8000/api/v1/health
 
----
+For frontend hot reload, run `npm run dev` in `frontend-next/` in a second terminal and open http://127.0.0.1:3000/. The dev client defaults to the local backend on port 8000.
 
-## Verified Benchmarks (`reports/benchmarks/platform_scale_benchmark.json`)
+**Docker alternative:** from the repository root, run `docker compose up --build -d` and open http://localhost:8000/. Compose mounts the local data, report and log directories. Its default environment file is `.env.example`; configure a private local override if you need provider secrets.
 
-Measured locally on Windows 11 (16 GB RAM, CPU-only):
+## Configure the AI Analyst (optional)
 
-| Dataset | Rows | Ingestion | Profiling | Validation | DuckDB Query | RSS Memory |
-|---|---:|---:|---:|---:|---:|---:|
-| `synthetic_1000` | 1,000 | 0.016s | 0.040s | — | 0.064s | 176.7 MB |
-| `synthetic_10000` | 10,000 | 0.017s | 0.059s | — | 0.033s | 181.9 MB |
-| `synthetic_100000` | 100,000 | 0.040s | 0.456s | — | 0.039s | 192.5 MB |
-| `ai4i2020.csv` (Manufacturing) | 10,000 | 0.025s | 0.317s | 0.182s | 0.035s | 190.1 MB |
-| `bank-full.csv` (Banking) | 45,211 | 0.064s | 1.064s | 0.612s | 0.036s | 195.7 MB |
-| `online_retail_II.xlsx` (Retail) | 525,461 | 87.802s | 5.064s | 7.032s | 0.035s | 479.4 MB |
+The deterministic analyst works without a paid LLM key. To enable natural-language refinement, copy `.env.example` to a local, untracked `.env` for non-Docker local development, or set the variables in the backend host's environment.
 
----
+| Environment variable | OpenAI | Groq example |
+|---|---|---|
+| `DECISIONIQ_LLM_API_KEY` | Your OpenAI secret key | Your Groq secret key |
+| `DECISIONIQ_LLM_BASE_URL` | `https://api.openai.com/v1` | `https://api.groq.com/openai/v1` |
+| `DECISIONIQ_LLM_MODEL` | `gpt-4o-mini` | `openai/gpt-oss-20b` |
 
-## Testing
+The provider must support the OpenAI-compatible chat completions endpoint. Use an active model available to your provider account. Never append `/v1` to a secret key or expose it in a frontend variable, commit, log or screenshot.
 
-### Backend
+If the provider fails (including invalid credentials or exhausted usage limits), DecisionIQ retains its deterministic analytical response. External LLM refinement sends the question and derived analytical facts to the configured provider; avoid confidential data without an appropriate privacy arrangement.
+
+## Deployment
+
+The current public demo uses a split deployment.
+
+| Backend — Render | Frontend — AWS Amplify |
+|---|---|
+| Repository: this project, branch `master` | Repository: this project, branch `master` |
+| Blueprint: [`render.yaml`](render.yaml) | Root: `frontend-next/` |
+| Python runtime; start command: `uvicorn decisioniq.api.main:app --host 0.0.0.0 --port $PORT` | Framework: Next.js; build: `npm ci && npm run build` |
+| Health check: `/api/v1/health` | Static export: `out/` |
+| Set `DECISIONIQ_CORS_ORIGINS` to the actual frontend origin. Keep LLM secrets on this service. | Set `NEXT_PUBLIC_API_BASE` to your backend's HTTPS URL plus `/api/v1`. |
+
+The checked-in Blueprint defines OpenAI defaults; if you use Groq or another provider, verify the backend environment values after any Blueprint synchronization. Frontend API URLs are compiled at build time. See the [deployment guide](docs/DEPLOYMENT.md) for local hosting and Docker details.
+
+## Validation & reproducibility
+
+¹ **Last verified local run for the supermarket demo change:** 203 backend pytest tests passed, three frontend route tests passed, TypeScript checks and the static production build succeeded (27 output routes). A local browser test verified loading the full supermarket sample.
+
+Run the checks yourself:
 
 ```powershell
-pytest tests -v
-```
-
-Latest verified run: **202 passed, 0 failed**.
-
-### Frontend
-
-```powershell
+python -m pytest tests -q
 cd frontend-next
 npm run typecheck
-npm run build
 npm run test:routes
+npm run build
 ```
 
-- `npm run typecheck` runs `next typegen` and `tsc --noEmit`.
-- `npm run build` writes the static export to `frontend-next/out`.
-- `npm run test:routes` checks the 24 routes and the absence of Vite-only environment access.
+The repository includes [GitHub Actions CI](.github/workflows/ci.yml). Local results are not a guarantee of live hosting capacity or future CI results.
 
-The Phase 2 test log is in `docs/phase-2-report.md`.
+### Selected historical performance measurements
 
----
+The earlier Windows 11 CPU-only benchmark (16 GB RAM) measured the following individual pipeline stages. These are historical local experiment results, not current cloud response times or end-to-end latency.
+
+| Dataset | Rows | Ingestion | Profiling | DuckDB query |
+|---|---:|---:|---:|---:|
+| Synthetic | 100,000 | 0.040 s | 0.456 s | 0.039 s |
+| Manufacturing | 10,000 | 0.025 s | 0.317 s | 0.035 s |
+| Banking | 45,211 | 0.064 s | 1.064 s | 0.036 s |
+| Legacy Online Retail II | 525,461 | 87.802 s | 5.064 s | 0.035 s |
+
+The default Retail demo has since been replaced with the smaller packaged supermarket dataset. To reproduce a benchmark on your own hardware, see [benchmark scripts](scripts/).
+
+## Project layout
+
+```text
+DecisionIQ/
+├── frontend-next/        # Current Next.js workspace UI
+├── src/decisioniq/       # API, analytical engines and storage
+│   ├── ingestion/        # File loaders and metadata
+│   ├── profiling/        # Statistics, anomalies and relationships
+│   ├── validation/       # Contracts and quality rules
+│   ├── ml/               # Modeling, forecasting and explainability
+│   ├── decision/         # Simulation, optimization and trust gates
+│   ├── ai/               # Grounded analyst
+│   └── api/              # FastAPI application
+├── configs/              # Industry profiles and business rules
+├── data/demo/            # Packaged supermarket demo
+├── tests/                # Regression and integration tests
+├── docs/                 # Methodology, architecture and guides
+├── Dockerfile
+└── render.yaml
+```
 
 ## Documentation
 
-- [Phase 2 Report](docs/phase-2-report.md)
-- [Dependency Inventory](docs/dependency-inventory.md)
-- [Architecture Audit](docs/architecture-audit.md)
-- [Migration Plan](docs/migration-plan.md)
-- [Feature Parity Checklist](docs/feature-parity-checklist.md)
-- [Connector Feasibility](docs/connector-feasibility.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [User Guide](docs/USER_GUIDE.md)
-- [Data Contracts & Contextual Validation](docs/DATA_CONTRACTS.md)
-- [Statistical Methodology](docs/STATISTICAL_METHODOLOGY.md)
-- [ML & Explainability Methodology](docs/ML_METHODOLOGY.md)
-- [Decision Engine](docs/DECISION_ENGINE.md)
-- [API Reference](docs/API_REFERENCE.md)
-- [Testing Guide](docs/TESTING.md)
-- [Deployment Guide](docs/DEPLOYMENT.md)
-- [Business Case Studies](docs/BUSINESS_CASE_STUDIES.md)
-- [Project Completion Matrix](docs/PROJECT_COMPLETION_MATRIX.md)
+| Guide | What it covers |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) · [User guide](docs/USER_GUIDE.md) | Components and workspace operation |
+| [Data contracts](docs/DATA_CONTRACTS.md) · [Statistical methodology](docs/STATISTICAL_METHODOLOGY.md) | Validation and analytical methods |
+| [ML methodology](docs/ML_METHODOLOGY.md) · [Decision engine](docs/DECISION_ENGINE.md) | Evaluation, explainability and assumptions |
+| [API reference](docs/API_REFERENCE.md) · [Testing](docs/TESTING.md) | API integration and verification |
+| [Business case studies](docs/BUSINESS_CASE_STUDIES.md) | Industry use cases |
+| [Deployment](docs/DEPLOYMENT.md) · [Completion matrix](docs/PROJECT_COMPLETION_MATRIX.md) | Hosting and implementation status |
 
----
+## Current limitations & roadmap
 
-## Phase 2 Scope Notes
+DecisionIQ is an analytical **prototype**, not a certified multi-tenant production platform.
 
-- No Power BI, Entra ID, Power BI Embedded, Grafana Cloud, Grafana Enterprise, or commercial Superset hosting.
-- No mandatory paid LLM API. The AI Analyst works in deterministic mode without a key.
-- Grafana OSS and Apache Superset are optional extension points only. No integration is implemented.
-- The legacy `frontend/` app remains as a rollback path.
-- The legacy `dashboard/` still embeds ECharts. Its fate is Phase 3 decision D3.
+- **Security:** account authentication, resource ownership isolation and commercial upload entitlements are planned, not implemented in this release. Do not upload personal, confidential or regulated data to the shared public demo.
+- **Persistence:** SQLite metadata and Parquet/raw files use the backend filesystem. Configure durable, private storage and backups before onboarding customers; ephemeral hosting can lose runtime data.
+- **Resource constraints:** high-volume ingestion, training and analysis may exceed free hosting limits. Background sample analysis helps avoid request timeouts but does not eliminate CPU or memory requirements.
+- **Statistical interpretation:** associations are not causal evidence; forecasts and scenario outcomes depend on data quality, validation design and assumptions. Missing inputs are marked as unavailable or assumption-based.
+- **Extensions:** external BI connectors, account-based usage quotas and payment workflows are future scope, not current features.
+
+**Built for evidence-first data science:** inspect the data, test the model, and challenge the decision before acting.
