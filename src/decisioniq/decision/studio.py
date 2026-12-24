@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linprog, minimize
 
+from decisioniq.utils.retail import is_supermarket_schema
+
 
 class DecisionStudioEngine:
     """What-if analysis, constrained optimization, Monte Carlo simulation, and robustness evaluation."""
@@ -19,7 +21,15 @@ class DecisionStudioEngine:
     def _supported_scenarios(df: pd.DataFrame, industry: str) -> list[dict[str, Any]]:
         cols = set(df.columns)
         scenarios: list[dict[str, Any]] = []
-        if industry == "retail" or {"Quantity", "Price"}.issubset(cols):
+        if is_supermarket_schema(df):
+            scenarios.append({
+                "scenario_type": "supermarket_demand_price",
+                "title": "Supermarket Demand & Pricing Simulation",
+                "supported": True,
+                "required_columns": ["quantity", "unit_price", "total_amount"],
+                "description": "Evaluate demand and pricing shifts using observed transaction revenue and an explicit assumed cost ratio.",
+            })
+        elif {"Quantity", "Price"}.issubset(cols):
             scenarios.append({
                 "scenario_type": "retail_demand_margin_price",
                 "title": "Demand, Pricing & Return-Reduction Simulation",
@@ -106,6 +116,21 @@ class DecisionStudioEngine:
             assumptions = [
                 f"Assumes baseline variable cost ratio = {unit_cost_ratio * 100:.1f}% of gross sales (not observed in dataset).",
                 "Assumes constant price elasticity unless demand shift is specified explicitly.",
+            ]
+        elif chosen_type == "supermarket_demand_price" and is_supermarket_schema(df):
+            base_sales = float(pd.to_numeric(df["total_amount"], errors="coerce").sum())
+            base_cost = base_sales * unit_cost_ratio
+            base_outcome = base_sales - base_cost
+
+            def eval_fn(d_pct: float, p_pct: float, c_pct: float, r_pct: float) -> float:
+                volume = 1.0 + d_pct / 100.0
+                return base_sales * volume * (1.0 + p_pct / 100.0) - base_cost * volume * (1.0 + c_pct / 100.0)
+
+            metric_name = "Estimated Supermarket Contribution (Assumed Cost Ratio)"
+            assumptions = [
+                f"Observed recorded transaction revenue is {base_sales:,.2f}; currency is unspecified.",
+                f"Assumes variable cost equals {unit_cost_ratio * 100:.1f}% of sales; cost is not supplied.",
+                "Return/risk reduction has no effect because the workbook has no return or cancellation indicator.",
             ]
         elif chosen_type == "manufacturing_maintenance_policy" and "Machine failure" in df.columns:
             n_obs = len(df)

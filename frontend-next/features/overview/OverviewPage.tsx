@@ -112,7 +112,7 @@ export const OverviewPage: React.FC = () => {
     const demos = [
       { key: 'manufacturing', title: 'Manufacturing', desc: '10,000 telemetry rows · Predictive maintenance and sensor reliability', icon: 'precision_manufacturing', variant: 'cube' as const },
       { key: 'banking', title: 'Banking', desc: '45,211 campaign rows · Conversion modeling and risk indicators', icon: 'account_balance', variant: 'ring' as const },
-      { key: 'retail', title: 'Retail', desc: '525,461 invoice lines · Revenue decisions and contextual validation', icon: 'shopping_cart', variant: 'wave' as const },
+      { key: 'retail', title: 'Retail · Supermarket', desc: '50,783 transactions · Sales, stores and purchase patterns', icon: 'shopping_cart', variant: 'wave' as const },
     ];
     return (
       <div className="flex flex-col gap-section">

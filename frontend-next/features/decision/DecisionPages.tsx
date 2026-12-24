@@ -8,6 +8,7 @@ import { useWorkspace } from '@/providers/workspace';
 
 export const DecisionStudioPage: React.FC = () => {
   const { activeDatasetId, pushToast, setPage } = useWorkspace();
+  const isSupermarket = activeDatasetId === 'ds_demo_retail_supermarket_v1';
   const [demandPct, setDemandPct] = useState(10);
   const [pricePct, setPricePct] = useState(2);
   const [costPct, setCostPct] = useState(5);
@@ -24,7 +25,7 @@ export const DecisionStudioPage: React.FC = () => {
         demand_change_pct: demandPct,
         price_change_pct: pricePct,
         cost_change_pct: costPct,
-        return_reduction_pct: returnRedPct,
+        return_reduction_pct: isSupermarket ? 0 : returnRedPct,
         budget_limit: budget,
       });
       setSimRes(res);
@@ -69,8 +70,8 @@ export const DecisionStudioPage: React.FC = () => {
             <input type="range" min={-20} max={35} value={costPct} onChange={(e) => setCostPct(Number(e.target.value))} />
           </label>
           <label className="flex flex-col gap-1 text-body-sm">
-            <span className="font-label">Return / Risk Reduction: <strong className="font-mono">{returnRedPct}%</strong></span>
-            <input type="range" min={0} max={60} value={returnRedPct} onChange={(e) => setReturnRedPct(Number(e.target.value))} />
+            <span className="font-label">Return / Risk Reduction: <strong className="font-mono">{isSupermarket ? 'N/A' : `${returnRedPct}%`}</strong></span>
+            <input type="range" min={0} max={60} value={returnRedPct} disabled={isSupermarket} title={isSupermarket ? 'No return or cancellation indicator in this dataset' : undefined} onChange={(e) => setReturnRedPct(Number(e.target.value))} />
           </label>
           <label className="flex flex-col gap-1 text-body-sm">
             <span className="font-label">Budget Cap ($)</span>

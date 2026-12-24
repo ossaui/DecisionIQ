@@ -1,0 +1,21 @@
+version: "1.0.0"
+industry: supermarket
+rules:
+  - id: SUP001
+    name: Positive sales quantity
+    description: A recorded sale must have a positive quantity.
+    severity: high
+    assert: {column: quantity, operator: gt, value: 0}
+    business_impact: Invalid sales quantities can distort demand and revenue analysis.
+  - id: SUP002
+    name: Nonnegative unit price
+    description: Sale prices must not be negative in this transaction schema.
+    severity: high
+    assert: {column: unit_price, operator: ge, value: 0}
+    business_impact: Invalid unit prices can distort transaction value.
+  - id: SUP003
+    name: Nonnegative recorded amount
+    description: Recorded transaction totals must not be negative.
+    severity: high
+    assert: {column: total_amount, operator: ge, value: 0}
+    business_impact: Invalid transaction amounts can distort reported revenue.

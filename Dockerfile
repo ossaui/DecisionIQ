@@ -15,6 +15,7 @@ COPY pyproject.toml ./
 COPY src/ ./src/
 COPY backend/ ./backend/
 COPY configs/ ./configs/
+COPY data/demo/retail_supermarket.parquet ./data/demo/retail_supermarket.parquet
 RUN pip install --no-cache-dir -e . \
     fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost \
     chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil

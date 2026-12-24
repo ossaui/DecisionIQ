@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -43,6 +44,7 @@ from decisioniq.semantic import SemanticClassifier
 from decisioniq.storage import JobManager, WorkspaceStore
 from decisioniq.transformation import TransformationPipeline, TransformationStep
 from decisioniq.utils.config import PROJECT_ROOT, load_config, load_industry_config
+from decisioniq.utils.retail import is_supermarket_schema
 from decisioniq.validation import (
     BusinessRuleSet,
     ConstraintValidator,
@@ -201,6 +203,8 @@ def create_app(
     store = WorkspaceStore(db_path=db_path, processed_dir=processed_dir)
     store.ensure_default_project("proj_default", "Workspace", "generic", is_demo=False)
     jobs = JobManager(max_workers=3)
+    demo_lock = threading.Lock()
+    demo_analysis_jobs: dict[str, str] = {}
 
     # In-memory cache of latest trained ML artifacts per dataset (not persisted as pickle for security)
     ml_artifacts_cache: dict[str, dict[str, Any]] = {}
@@ -217,9 +221,11 @@ def create_app(
             "industry": "banking",
         },
         "retail": {
-            "name": "Online Retail II Transactions (Demo)",
-            "path": PROJECT_ROOT / "data" / "external" / "retail" / "online_retail_II.xlsx",
+            "name": "Supermarket Transactions (Retail Demo)",
+            "path": PROJECT_ROOT / "data" / "demo" / "retail_supermarket.parquet",
             "industry": "retail",
+            # Versioned workspace ID avoids reopening a cached Online Retail II demo.
+            "storage_key": "retail_supermarket_v1",
         },
         "synthetic": {
             "name": "Synthetic Transactions Sample (Demo)",
@@ -238,7 +244,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return ds, df
 
-    def _get_config(industry: str) -> dict[str, Any]:
+    def _get_config(industry: str, df: pd.DataFrame | None = None) -> dict[str, Any]:
+        if industry == "retail" and df is not None and is_supermarket_schema(df):
+            return load_industry_config("supermarket")
         if industry in {"retail", "banking", "manufacturing"}:
             return load_industry_config(industry)
         return load_config()
@@ -247,6 +255,8 @@ def create_app(
         saved = store.get_latest_artifact(dataset_id, "contract")
         if saved:
             return DatasetContract.model_validate(saved["payload"])
+        if industry == "retail" and is_supermarket_schema(df):
+            return load_industry_contract("supermarket")
         if industry in {"retail", "banking", "manufacturing"}:
             try:
                 return load_industry_contract(industry)
@@ -276,10 +286,12 @@ def create_app(
             "columns": cols,
         })
 
-    def _load_or_build_ruleset(dataset_id: str, industry: str) -> BusinessRuleSet | None:
+    def _load_or_build_ruleset(dataset_id: str, industry: str, df: pd.DataFrame) -> BusinessRuleSet | None:
         saved = store.get_latest_artifact(dataset_id, "rule_set")
         if saved:
             return BusinessRuleSet.model_validate(saved["payload"])
+        if industry == "retail" and is_supermarket_schema(df):
+            return load_business_rules("supermarket")
         if industry in {"retail", "banking", "manufacturing"}:
             try:
                 return load_business_rules(industry)
@@ -305,7 +317,7 @@ def create_app(
         ds, df = _get_dataset_and_df(dataset_id, version_id)
         vid = version_id or ds["active_version_id"]
         industry = ds["industry"]
-        cfg = _get_config(industry)
+        cfg = _get_config(industry, df)
 
         if progress_cb:
             progress_cb("inferring_schema", 0.15, "Inferring semantic column roles")
@@ -329,7 +341,7 @@ def create_app(
         contract = _load_or_build_contract(dataset_id, df, industry)
         schema_rep = SchemaValidator(contract).validate(df)
         constraint_rep = ConstraintValidator(contract).validate(df)
-        rule_set = _load_or_build_ruleset(dataset_id, industry)
+        rule_set = _load_or_build_ruleset(dataset_id, industry, df)
         exc_mgr = _load_exception_manager(dataset_id)
         val_rep = (
             ContextualValidationEngine(rule_set, exc_mgr).validate(df)
@@ -473,40 +485,55 @@ def create_app(
         return {"dataset": store.get_dataset(ds["id"]), "metadata": _json_safe(meta.to_dict())}
 
     @app.post("/api/v1/datasets/demo/{sample_key}", status_code=201)
-    def load_demo_workspace(sample_key: str, run_pipeline: bool = True) -> dict[str, Any]:
+    def load_demo_workspace(sample_key: str, run_pipeline: bool = True, background: bool = False) -> dict[str, Any]:
         if sample_key not in SAMPLE_DATASETS:
             raise HTTPException(status_code=404, detail=f"Unknown sample dataset '{sample_key}'.")
         spec = SAMPLE_DATASETS[sample_key]
         if not spec["path"].is_file():
             raise HTTPException(status_code=404, detail=f"Sample file missing on disk: {spec['path'].name}")
 
-        demo_proj_id = f"proj_demo_{sample_key}"
-        store.ensure_default_project(demo_proj_id, f"Demo: {sample_key.title()}", spec["industry"], is_demo=True)
+        storage_key = spec.get("storage_key", sample_key)
+        demo_proj_id = f"proj_demo_{storage_key}"
+        # Serialize registration and job submission so simultaneous visitors do not
+        # launch duplicate heavy analyses on a memory-constrained instance.
+        with demo_lock:
+            store.ensure_default_project(demo_proj_id, f"Demo: {sample_key.title()}", spec["industry"], is_demo=True)
+            existing = [d for d in store.list_datasets(project_id=demo_proj_id) if d["is_demo"]]
+            if existing:
+                ds = existing[0]
+            else:
+                loader = UniversalDataLoader(_get_config(spec["industry"]))
+                df, meta = loader.load_universal(spec["path"])
+                ds = store.register_dataset(
+                    project_id=demo_proj_id,
+                    name=spec["name"],
+                    industry=spec["industry"],
+                    df=df,
+                    schema_fingerprint=meta.schema_fingerprint,
+                    raw_path=meta.archived_path,
+                    file_hash=meta.file_hash,
+                    is_demo=True,
+                    dataset_id=f"ds_demo_{storage_key}",
+                )
+                store.save_artifact(dataset_id=ds["id"], version_id=ds["active_version_id"], kind="ingestion_metadata", payload=_json_safe(meta.to_dict()))
+                del df
 
-        existing = [d for d in store.list_datasets(project_id=demo_proj_id) if d["is_demo"]]
-        if existing:
-            ds = existing[0]
-            if run_pipeline and not store.get_latest_artifact(ds["id"], "profiling"):
-                _run_full_pipeline_sync(ds["id"], ds["active_version_id"])
-            return {"dataset": store.get_dataset(ds["id"]), "demo_mode": True}
-
-        loader = UniversalDataLoader(_get_config(spec["industry"]))
-        df, meta = loader.load_universal(spec["path"])
-        ds = store.register_dataset(
-            project_id=demo_proj_id,
-            name=spec["name"],
-            industry=spec["industry"],
-            df=df,
-            schema_fingerprint=meta.schema_fingerprint,
-            raw_path=meta.archived_path,
-            file_hash=meta.file_hash,
-            is_demo=True,
-            dataset_id=f"ds_demo_{sample_key}",
-        )
-        store.save_artifact(dataset_id=ds["id"], version_id=ds["active_version_id"], kind="ingestion_metadata", payload=_json_safe(meta.to_dict()))
-        if run_pipeline:
-            _run_full_pipeline_sync(ds["id"], ds["active_version_id"])
-        return {"dataset": store.get_dataset(ds["id"]), "demo_mode": True}
+            ds_id, version_id = ds["id"], ds["active_version_id"]
+            result = {"dataset": store.get_dataset(ds_id), "demo_mode": True}
+            # Trust is the terminal artifact; profiling alone can exist after an interrupted run.
+            if run_pipeline and not store.get_latest_artifact(ds_id, "trust", version_id=version_id):
+                active_job_id = demo_analysis_jobs.get(version_id)
+                active_job = jobs.get(active_job_id) if active_job_id else None
+                if active_job and active_job["status"] in {"pending", "running"}:
+                    result["analysis_job"] = active_job
+                elif background:
+                    job = jobs.submit("full_analysis", lambda cb, ev: _run_full_pipeline_sync(ds_id, version_id, cb, ev))
+                    demo_analysis_jobs[version_id] = job["job_id"]
+                    result["analysis_job"] = job
+                else:
+                    _run_full_pipeline_sync(ds_id, version_id)
+                    result["dataset"] = store.get_dataset(ds_id)
+            return result
 
     @app.patch("/api/v1/datasets/{dataset_id}/industry")
     def update_industry(dataset_id: str, industry: str = Query(...)) -> dict[str, Any]:
@@ -649,7 +676,7 @@ def create_app(
         art = store.get_latest_artifact(dataset_id, "profiling", version_id=vid)
         if art:
             return art["payload"]
-        rep = UniversalProfiler(_get_config(ds["industry"])).profile(df)
+        rep = UniversalProfiler(_get_config(ds["industry"], df)).profile(df)
         store.save_artifact(dataset_id=dataset_id, version_id=vid, kind="profiling", payload=_json_safe(rep))
         return _json_safe(rep)
 
@@ -683,7 +710,7 @@ def create_app(
     def get_contract(dataset_id: str) -> dict[str, Any]:
         ds, df = _get_dataset_and_df(dataset_id)
         contract = _load_or_build_contract(dataset_id, df, ds["industry"])
-        rule_set = _load_or_build_ruleset(dataset_id, ds["industry"])
+        rule_set = _load_or_build_ruleset(dataset_id, ds["industry"], df)
         return {
             "contract": contract.model_dump(),
             "rule_set": rule_set.model_dump() if rule_set else None,
@@ -715,7 +742,7 @@ def create_app(
         contract = _load_or_build_contract(dataset_id, df, ds["industry"])
         schema_rep = SchemaValidator(contract).validate(df)
         constraint_rep = ConstraintValidator(contract).validate(df)
-        rule_set = _load_or_build_ruleset(dataset_id, ds["industry"])
+        rule_set = _load_or_build_ruleset(dataset_id, ds["industry"], df)
         exc_mgr = _load_exception_manager(dataset_id)
         business_rep = (
             ContextualValidationEngine(rule_set, exc_mgr).validate(df)
@@ -814,7 +841,7 @@ def create_app(
             art = store.get_latest_artifact(dataset_id, "relationships", version_id=version_id or ds["active_version_id"])
             if art:
                 return art["payload"]
-        cfg = _get_config(ds["industry"])
+        cfg = _get_config(ds["industry"], df)
         excluded = cfg.get("profiling", {}).get("relationships", {}).get("excluded_columns", [])
         res = FeatureIntelligenceEngine().analyze(df, target_column=target_column, excluded_columns=excluded)
         store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="relationships", payload=_json_safe(res))
@@ -827,7 +854,7 @@ def create_app(
             art = store.get_latest_artifact(dataset_id, "anomalies", version_id=version_id or ds["active_version_id"])
             if art:
                 return art["payload"]
-        cfg = _get_config(ds["industry"])
+        cfg = _get_config(ds["industry"], df)
         excluded = cfg.get("profiling", {}).get("outliers", {}).get("excluded_columns", [])
         res = AnomalyIntelligenceEngine().analyze(df, industry=ds["industry"], excluded_columns=excluded, group_column=group_column)
         store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="anomalies", payload=_json_safe(res))
