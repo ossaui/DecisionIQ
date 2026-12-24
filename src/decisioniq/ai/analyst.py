@@ -267,12 +267,32 @@ class AIAnalystEngine:
 
     @staticmethod
     def _optional_llm_polish(question: str, grounded_facts: str, api_key: str) -> tuple[str | None, str | None]:
-        base_url = os.getenv("DECISIONIQ_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-        model = os.getenv("DECISIONIQ_LLM_MODEL", "gpt-4o-mini")
+        clean_key = api_key.replace("\r", "").replace("\n", "").strip().strip('"').strip("'")
+        if clean_key.lower().startswith("bearer "):
+            clean_key = clean_key[7:].strip()
+        base_url = (
+            os.getenv("DECISIONIQ_LLM_BASE_URL", "https://api.openai.com/v1")
+            .replace("\r", "")
+            .replace("\n", "")
+            .strip()
+            .strip('"')
+            .strip("'")
+            .rstrip("/")
+        )
+        model = (
+            os.getenv("DECISIONIQ_LLM_MODEL", "gpt-4o-mini")
+            .replace("\r", "")
+            .replace("\n", "")
+            .strip()
+            .strip('"')
+            .strip("'")
+        )
+        if not base_url.startswith(("http://", "https://")):
+            return None, "Invalid DECISIONIQ_LLM_BASE_URL (must start with https://)"
         try:
             resp = httpx.post(
                 f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers={"Authorization": f"Bearer {clean_key}", "Content-Type": "application/json"},
                 json={
                     "model": model,
                     "temperature": 0.2,
@@ -299,4 +319,5 @@ class AIAnalystEngine:
                 err_msg = resp.text[:160]
             return None, f"HTTP {resp.status_code}: {err_msg}"
         except Exception as exc:
-            return None, type(exc).__name__
+            safe_msg = re.sub(r"sk-[A-Za-z0-9_\-]+", "sk-***", str(exc))[:160]
+            return None, f"{type(exc).__name__}: {safe_msg}" if safe_msg else type(exc).__name__

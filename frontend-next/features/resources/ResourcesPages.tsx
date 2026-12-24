@@ -166,6 +166,11 @@ export const AIAnalystPage: React.FC = () => {
                 Citations: {JSON.stringify(item.res.citations)}
               </div>
             )}
+            {item.res.warnings?.length > 0 && (
+              <div className="text-body-sm text-warning border-t border-light-outline-variant/40 pt-2">
+                {item.res.warnings.join(' ')}
+              </div>
+            )}
           </article>
         ))}
       </section>
