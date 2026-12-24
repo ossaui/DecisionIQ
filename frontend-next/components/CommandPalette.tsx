@@ -2,9 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/providers/workspace';
-import { NAV_GROUPS } from '@/lib/navigation';
-
-export { NAV_GROUPS };
+import { AI_ANALYST_NAV_ITEM, NAV_GROUPS } from '@/lib/navigation';
 
 export const CommandPalette: React.FC = () => {
   const { commandOpen, setCommandOpen, setPage, datasets, setActiveDatasetId, toggleTheme } = useWorkspace();
@@ -31,7 +29,13 @@ export const CommandPalette: React.FC = () => {
     const utilItems = [
       { id: 'util:theme', label: 'Toggle Light / Dark Theme', icon: 'contrast', action: toggleTheme },
     ];
-    const all = [...navItems, ...dsItems, ...utilItems];
+    const analystItem = {
+      id: `nav:${AI_ANALYST_NAV_ITEM.id}`,
+      label: `${AI_ANALYST_NAV_ITEM.label} & SQL`,
+      icon: AI_ANALYST_NAV_ITEM.icon,
+      action: () => setPage(AI_ANALYST_NAV_ITEM.id),
+    };
+    const all = [analystItem, ...navItems, ...dsItems, ...utilItems];
     return q ? all.filter((i) => i.label.toLowerCase().includes(q)) : all.slice(0, 14);
   }, [query, datasets, setPage, setActiveDatasetId, toggleTheme]);
 

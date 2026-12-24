@@ -53,3 +53,18 @@ test('no Vite-only environment access remains', async () => {
     assert.ok(!text.includes('import.meta.env'), `${file} still uses import.meta.env`);
   }
 });
+
+test('AI Analyst is a standalone navigation action with its existing route', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { default: ts } = await import('typescript');
+  const source = readFileSync(new URL('../lib/navigation.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
+  });
+  const { AI_ANALYST_NAV_ITEM, NAV_GROUPS, PAGE_TO_PATH, pageFromPathname } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+  assert.equal(AI_ANALYST_NAV_ITEM.id, 'ai_analyst');
+  assert.equal(AI_ANALYST_NAV_ITEM.label, 'AI Analyst');
+  assert.ok(!NAV_GROUPS.some((group) => group.items.some((item) => item.id === 'ai_analyst')));
+  assert.equal(PAGE_TO_PATH.ai_analyst, '/ai-analyst');
+  assert.equal(pageFromPathname('/ai-analyst/'), 'ai_analyst');
+});
