@@ -96,6 +96,11 @@ export const api = {
     request<DatasetItem[]>(`/datasets${query({ project_id: projectId })}`, { signal }),
   getDataset: (datasetId: string, signal?: AbortSignal) =>
     request<DatasetItem>(`/datasets/${encodeURIComponent(datasetId)}`, { signal }),
+  deleteDataset: (datasetId: string, signal?: AbortSignal) =>
+    request<{ deleted: boolean; dataset_id: string }>(`/datasets/${encodeURIComponent(datasetId)}`, {
+      method: 'DELETE',
+      signal,
+    }),
   uploadDataset: async (
     file: File,
     projectId: string,

@@ -90,6 +90,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   };
 
+  const handleClearDataset = async () => {
+    if (!activeDatasetId) return;
+    const idToDelete = activeDatasetId;
+    const name = activeDataset?.name || 'dataset';
+    setActiveDatasetId(null);
+    setActiveVersionId(null);
+    queryClient.clear();
+    try {
+      await api.deleteDataset(idToDelete);
+      await refreshWorkspace();
+      pushToast('info', `Removed ${name}.`);
+    } catch {
+      await refreshWorkspace();
+      pushToast('info', `Cleared active dataset.`);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded focus:bg-light-primary focus:text-light-on-primary">Skip to content</a>
@@ -162,9 +179,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <div className="flex items-center gap-2 text-body-sm min-w-0">
             <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">dataset</span>
             <select aria-label="Select dataset" value={activeDatasetId || ''} onChange={(e) => setActiveDatasetId(e.target.value || null)}>
-              {!activeDatasetId && <option value="">No dataset loaded</option>}
+              <option value="">No dataset loaded</option>
               {datasets.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.row_count.toLocaleString()}×{d.column_count})</option>)}
             </select>
+            {activeDatasetId && (
+              <button
+                type="button"
+                onClick={handleClearDataset}
+                aria-label="Clear and remove dataset"
+                title="Clear and remove dataset"
+                className="diq-btn-secondary !px-2 !py-1 text-label-sm"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                Clear
+              </button>
+            )}
             {activeDataset?.is_demo && <StatusBadge status="warning" text="Sample data" />}
           </div>
           {!!activeDataset?.versions?.length && <select aria-label="Dataset version" value={activeVersionId || ''} onChange={(e) => setActiveVersionId(e.target.value)}>

@@ -243,8 +243,9 @@ class AIAnalystEngine:
 
         # Optional LLM polishing if API key is explicitly configured
         api_key = os.getenv("DECISIONIQ_LLM_API_KEY", "").strip()
+        fallback_warnings: list[str] = []
         if api_key:
-            refined = self._optional_llm_polish(q_clean, deterministic_text, api_key)
+            refined, llm_err = self._optional_llm_polish(q_clean, deterministic_text, api_key)
             if refined:
                 return {
                     "answer": refined,
@@ -253,17 +254,19 @@ class AIAnalystEngine:
                     "sql_executed": sql_result,
                     "warnings": ["Grounded exclusively on verified DecisionIQ analytical outputs."],
                 }
+            if llm_err:
+                fallback_warnings.append(f"LLM unavailable, used deterministic grounded mode ({llm_err}).")
 
         return {
             "answer": deterministic_text,
             "mode": "deterministic_grounded",
             "citations": citations,
             "sql_executed": sql_result,
-            "warnings": [],
+            "warnings": fallback_warnings,
         }
 
     @staticmethod
-    def _optional_llm_polish(question: str, grounded_facts: str, api_key: str) -> str | None:
+    def _optional_llm_polish(question: str, grounded_facts: str, api_key: str) -> tuple[str | None, str | None]:
         base_url = os.getenv("DECISIONIQ_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         model = os.getenv("DECISIONIQ_LLM_MODEL", "gpt-4o-mini")
         try:
@@ -272,22 +275,28 @@ class AIAnalystEngine:
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                 json={
                     "model": model,
-                    "temperature": 0.1,
+                    "temperature": 0.2,
                     "messages": [
                         {
                             "role": "system",
                             "content": (
-                                "You are DecisionIQ AI Analyst. Synthesize a concise executive response using ONLY the "
-                                "verified facts provided below. Never invent numbers, causal claims, or external facts."
+                                "You are DecisionIQ AI Analyst, a helpful conversational data science assistant. "
+                                "Answer the user's question directly and clearly in natural prose (with concise bullet "
+                                "points or next steps when helpful) using ONLY the verified facts provided below. "
+                                "Never invent numbers, causal claims, or external facts."
                             ),
                         },
                         {"role": "user", "content": f"Question: {question}\n\nVerified Analytical Facts:\n{grounded_facts}"},
                     ],
                 },
-                timeout=12.0,
+                timeout=25.0,
             )
             if resp.status_code == 200:
-                return resp.json()["choices"][0]["message"]["content"]
-        except Exception:
-            return None
-        return None
+                return resp.json()["choices"][0]["message"]["content"], None
+            try:
+                err_msg = resp.json().get("error", {}).get("message", "") or resp.text[:160]
+            except Exception:
+                err_msg = resp.text[:160]
+            return None, f"HTTP {resp.status_code}: {err_msg}"
+        except Exception as exc:
+            return None, type(exc).__name__

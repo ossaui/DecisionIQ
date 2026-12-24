@@ -55,6 +55,17 @@ export const DatasetsPage: React.FC = () => {
     }
   };
 
+  const handleDeleteDataset = async (id: string, name: string) => {
+    try {
+      await api.deleteDataset(id);
+      if (activeDatasetId === id) setActiveDatasetId(null);
+      await refreshWorkspace();
+      pushToast('info', `Deleted dataset: ${name}`);
+    } catch (err: any) {
+      pushToast('error', `Delete failed: ${err.message}`);
+    }
+  };
+
   const handleSaveOverrides = async () => {
     if (!activeDatasetId) return;
     try {
@@ -210,20 +221,33 @@ export const DatasetsPage: React.FC = () => {
           <h2 className="font-title text-title-md">Persisted Workspace Datasets ({datasets.length})</h2>
           <div className="flex flex-wrap gap-2">
             {datasets.map((d) => (
-              <button
+              <div
                 key={d.id}
-                type="button"
-                onClick={() => setActiveDatasetId(d.id)}
-                className={`diq-pill border ${
+                className={`diq-pill border flex items-center gap-1.5 pr-1.5 ${
                   d.id === activeDatasetId
                     ? 'bg-light-primary text-light-on-primary border-light-primary'
                     : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
                 }`}
               >
-                <span>{d.name}</span>
-                <span className="font-mono text-mono-sm opacity-80">{d.row_count.toLocaleString()}r</span>
-                {d.is_demo && <span className="text-[10px] uppercase px-1.5 rounded bg-warning-container text-on-warning-container">Demo</span>}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveDatasetId(d.id)}
+                  className="flex items-center gap-1.5"
+                >
+                  <span>{d.name}</span>
+                  <span className="font-mono text-mono-sm opacity-80">{d.row_count.toLocaleString()}r</span>
+                  {d.is_demo && <span className="text-[10px] uppercase px-1.5 rounded bg-warning-container text-on-warning-container">Demo</span>}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteDataset(d.id, d.name)}
+                  aria-label={`Delete ${d.name}`}
+                  title={`Delete ${d.name}`}
+                  className="ml-0.5 rounded-full p-0.5 opacity-75 hover:opacity-100 hover:bg-black/15"
+                >
+                  <span className="material-symbols-outlined text-[13px] block" aria-hidden="true">close</span>
+                </button>
+              </div>
             ))}
           </div>
         </section>

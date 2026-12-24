@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, create_engine, select
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, create_engine, delete, select
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from decisioniq.utils.config import PROJECT_ROOT
@@ -298,6 +298,30 @@ class WorkspaceStore:
                 "created_at": r.created_at,
                 "versions": [self._version_dict(v) for v in versions],
             }
+
+    def delete_dataset(self, dataset_id: str) -> bool:
+        """Delete a dataset, its versions, and stored artifacts (best-effort file cleanup)."""
+        paths_to_remove: list[str] = []
+        with self.SessionLocal() as s:
+            ds = s.get(DatasetRecord, dataset_id)
+            if not ds:
+                return False
+            versions = s.scalars(
+                select(DatasetVersionRecord).where(DatasetVersionRecord.dataset_id == dataset_id)
+            ).all()
+            paths_to_remove = [v.parquet_path for v in versions if v.parquet_path]
+            s.execute(delete(ArtifactRecord).where(ArtifactRecord.dataset_id == dataset_id))
+            s.execute(delete(DatasetVersionRecord).where(DatasetVersionRecord.dataset_id == dataset_id))
+            s.delete(ds)
+            s.commit()
+        for p in paths_to_remove:
+            try:
+                fp = Path(p)
+                if fp.is_file():
+                    fp.unlink()
+            except OSError:
+                pass
+        return True
 
     def load_dataframe(self, dataset_id: str, version_id: str | None = None) -> pd.DataFrame:
         with self.SessionLocal() as s:

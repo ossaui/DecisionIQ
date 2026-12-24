@@ -413,6 +413,13 @@ def create_app(
             raise HTTPException(status_code=404, detail="Dataset not found.")
         return ds
 
+    @app.delete("/api/v1/datasets/{dataset_id}")
+    def delete_dataset(dataset_id: str) -> dict[str, Any]:
+        deleted = store.delete_dataset(dataset_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Dataset not found.")
+        return {"deleted": True, "dataset_id": dataset_id}
+
     @app.post("/api/v1/datasets/upload", status_code=201)
     async def upload_dataset(
         file: UploadFile = File(...),

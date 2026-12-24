@@ -142,7 +142,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setProjects(projList);
       setDatasets(dsList);
       const currentId =
-        activeDatasetId && dsList.some((d) => d.id === activeDatasetId) ? activeDatasetId : dsList[0]?.id || null;
+        activeDatasetId && dsList.some((d) => d.id === activeDatasetId) ? activeDatasetId : null;
       if (currentId !== activeDatasetId) setActiveDatasetId(currentId);
       if (currentId) {
         const detail = await api.getDataset(currentId);
