@@ -8,7 +8,11 @@ from decisioniq.api.main import create_app
 @pytest.fixture
 def client(tmp_path):
     app = create_app(db_path=tmp_path / "test.db", processed_dir=tmp_path / "processed")
-    return TestClient(app)
+    client = TestClient(app)
+    response = client.post("/api/v1/auth/register", json={"email": "e2e@example.com", "password": "a-long-test-password"})
+    assert response.status_code == 201
+    client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
+    return client
 
 
 def test_api_end_to_end_workflow_and_persistence(client, tmp_path):

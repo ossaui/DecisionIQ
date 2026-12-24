@@ -36,6 +36,22 @@ import type {
 const DEFAULT_API_BASE = process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:8000/api/v1' : '/api/v1';
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || DEFAULT_API_BASE).replace(/\/+$/, '');
 
+export type Account = { id: string; email: string };
+type AuthResult = { access_token: string; expires_in: number; user: Account };
+let accessToken: string | null = null;
+export function setAccessToken(token: string | null) { accessToken = token; }
+
+async function authorizedFetch(path: string, init?: RequestInit): Promise<Response> {
+  const token = accessToken;
+  const headers = new Headers(init?.headers);
+  if (token && !['/auth/login', '/auth/register'].includes(path)) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'omit', cache: 'no-store' });
+  if (res.status === 401 && token && token === accessToken && !['/auth/login', '/auth/register'].includes(path)) {
+    window.dispatchEvent(new Event('diq-session-expired'));
+  }
+  return res;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: unknown;
@@ -49,7 +65,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
+  const res = await authorizedFetch(path, init);
   if (!res.ok) {
     const text = await res.text();
     let detail: unknown = text || `HTTP ${res.status}`;
@@ -59,7 +75,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // The body is not JSON. Keep the text.
     }
-    const message = typeof detail === 'string' ? detail : JSON.stringify(detail);
+    const message = typeof detail === 'string' ? detail : (detail && typeof detail === 'object' && 'message' in detail ? String(detail.message) : Array.isArray(detail) ? detail.map(e => e.msg).join(' ') : 'The request could not be completed.');
     throw new ApiError(message, res.status, detail);
   }
   if (res.status === 204) return undefined as T;
@@ -85,6 +101,10 @@ function query(params: Record<string, string | number | boolean | null | undefin
 }
 
 export const api = {
+  register: (email: string, password: string) => request<AuthResult>('/auth/register', jsonInit('POST', { email, password })),
+  login: (email: string, password: string) => request<AuthResult>('/auth/login', jsonInit('POST', { email, password })),
+  me: () => request<Account>('/auth/me'),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
   health: (signal?: AbortSignal) => request<{ status: string; version: string }>('/health', { signal }),
   getBenchmarks: (signal?: AbortSignal) => request<BenchmarkResponse>('/benchmarks', { signal }),
 
@@ -357,7 +377,7 @@ export const api = {
     format: ReportFormat,
     signal?: AbortSignal,
   ) => {
-    const res = await fetch(`${API_BASE}/datasets/${encodeURIComponent(datasetId)}/reports/export`, {
+    const res = await authorizedFetch(`/datasets/${encodeURIComponent(datasetId)}/reports/export`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ audience, format }),

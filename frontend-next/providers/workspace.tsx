@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useAuth } from './auth';
 import { api } from '@/lib/api/client';
 import { PAGE_TO_PATH, pageFromPathname } from '@/lib/navigation';
 import type { ContextDetail, DatasetItem, NavPage, ProjectItem } from '@/types/decisioniq';
@@ -47,6 +48,8 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const router = useRouter();
+  const { user } = useAuth();
+  const selectionKey = `diq_dataset_id:${user?.id || "public"}`;
   const pathname = usePathname();
   const page = pageFromPathname(pathname);
 
@@ -71,7 +74,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const storedTheme = localStorage.getItem('diq_theme');
       if (storedTheme === 'light' || storedTheme === 'dark') setTheme(storedTheme);
-      const storedDataset = localStorage.getItem('diq_dataset_id');
+      const storedDataset = sessionStorage.getItem(selectionKey);
       if (storedDataset) setActiveDatasetIdState(storedDataset);
       if (!localStorage.getItem('diq_onboarded')) setOnboardingOpen(true);
     } catch {
@@ -121,12 +124,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setActiveDatasetId = useCallback((id: string | null) => {
     setActiveDatasetIdState(id);
     try {
-      if (id) localStorage.setItem('diq_dataset_id', id);
-      else localStorage.removeItem('diq_dataset_id');
+      if (id) sessionStorage.setItem(selectionKey, id);
+      else sessionStorage.removeItem(selectionKey);
     } catch {
       // Ignore storage failures.
     }
-  }, []);
+  }, [selectionKey]);
 
   const pushToast = useCallback((type: Toast['type'], message: string) => {
     const id = Math.random().toString(36).slice(2);

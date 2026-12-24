@@ -33,6 +33,9 @@ class JobManager:
     def __init__(self, max_workers: int = 3):
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="decisioniq-job")
         self._jobs: dict[str, JobState] = {}
+        self._owners: dict[str, str | None] = {}
+        self._datasets: dict[str, str | None] = {}
+        self._removed: set[str] = set()
         self._cancel_events: dict[str, threading.Event] = {}
         self._lock = threading.Lock()
 
@@ -40,11 +43,14 @@ class JobManager:
         self,
         job_type: str,
         fn: Callable[[Callable[[str, float, str], None], threading.Event], Any],
+        *, owner_id: str | None = None, dataset_id: str | None = None,
     ) -> dict[str, Any]:
-        job_id = f"job_{uuid.uuid4().hex[:10]}"
+        job_id = f"job_{uuid.uuid4().hex}"
         cancel_event = threading.Event()
         state = JobState(job_id=job_id, job_type=job_type)
         with self._lock:
+            self._owners[job_id] = owner_id
+            self._datasets[job_id] = dataset_id
             self._jobs[job_id] = state
             self._cancel_events[job_id] = cancel_event
 
@@ -86,19 +92,19 @@ class JobManager:
         self._executor.submit(runner)
         return state.to_dict()
 
-    def get(self, job_id: str) -> dict[str, Any] | None:
+    def get(self, job_id: str, owner_id: str | None = None) -> dict[str, Any] | None:
         with self._lock:
             st = self._jobs.get(job_id)
-            return st.to_dict() if st else None
+            return st.to_dict() if st and job_id not in self._removed and self._owners[job_id] in (None, owner_id) else None
 
-    def list_jobs(self) -> list[dict[str, Any]]:
+    def list_jobs(self, owner_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
-            return [j.to_dict() for j in sorted(self._jobs.values(), key=lambda x: x.created_at, reverse=True)]
+            return [j.to_dict() for j in sorted(self._jobs.values(), key=lambda x: x.created_at, reverse=True) if j.job_id not in self._removed and self._owners[j.job_id] in (None, owner_id)]
 
-    def cancel(self, job_id: str) -> bool:
+    def cancel(self, job_id: str, owner_id: str | None = None) -> bool:
         with self._lock:
             ev = self._cancel_events.get(job_id)
-            if not ev:
+            if not ev or not owner_id or self._owners[job_id] != owner_id or job_id in self._removed:
                 return False
             ev.set()
             st = self._jobs[job_id]
@@ -107,3 +113,12 @@ class JobManager:
                 st.message = "Cancellation requested"
                 st.updated_at = datetime.now(timezone.utc).isoformat()
             return True
+
+
+    def remove_dataset(self, dataset_id: str) -> None:
+        with self._lock:
+            for job_id, associated in self._datasets.items():
+                if associated == dataset_id:
+                    self._removed.add(job_id)
+                    self._cancel_events[job_id].set()
+                    self._jobs[job_id].result = None

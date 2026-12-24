@@ -19,6 +19,11 @@ services:
         value: 3.12.7
       - key: DECISIONIQ_ENV
         value: production
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # External durable DB connection string; leave blank only for local/demo SQLite.
+      - key: DATABASE_URL
+        sync: false
       - key: DECISIONIQ_DB_PATH
         value: data/warehouse/decisioniq.db
       - key: DECISIONIQ_CORS_ORIGINS

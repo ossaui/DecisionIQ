@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import tempfile
 import os
 import re
 import threading
@@ -14,7 +16,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import yaml
-from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, Request, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +47,8 @@ from decisioniq.profiling.temporal_intelligence import TemporalIntelligenceEngin
 from decisioniq.reporting import ExportFormat, ReportAudience, ReportGenerator
 from decisioniq.semantic import SemanticClassifier
 from decisioniq.storage import JobManager, WorkspaceStore
+from decisioniq.storage.store import read_only_demo
+from decisioniq.api.auth import AuthService, Credentials, current_user, require_user
 from decisioniq.transformation import TransformationPipeline, TransformationStep
 from decisioniq.utils.config import PROJECT_ROOT, load_config, load_industry_config
 from decisioniq.utils.retail import is_supermarket_schema
@@ -184,6 +191,7 @@ class ReportRequest(BaseModel):
 def create_app(
     db_path: str | Path | None = None,
     processed_dir: str | Path | None = None,
+    jwt_secret: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="DecisionIQ Universal Data Intelligence API",
@@ -194,14 +202,14 @@ def create_app(
     cors_origins = os.getenv("DECISIONIQ_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000").split(",")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[o.strip() for o in cors_origins if o.strip()],
-        allow_credentials=True,
+        allow_origins=[o.strip() for o in cors_origins if o.strip() and o.strip() != "*"],
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
     store = WorkspaceStore(db_path=db_path, processed_dir=processed_dir)
-    store.ensure_default_project("proj_default", "Workspace", "generic", is_demo=False)
+    auth = AuthService(store, jwt_secret)
     jobs = JobManager(max_workers=3)
     demo_lock = threading.Lock()
     demo_analysis_jobs: dict[str, str] = {}
@@ -233,6 +241,84 @@ def create_app(
             "industry": "generic",
         },
     }
+
+    # A single dependency covers every dataset route, including reports, AI and analysis.
+    # Only the fixed packaged sample IDs are public; legacy unowned uploads are quarantined.
+    demo_post_routes = {"transform/preview", "diagnostics", "ml/train", "ml/unsupervised",
+                        "forecast", "decision/simulate", "decision/optimize", "ai/query", "reports/export"}
+
+    async def authorize(request: Request):
+        route = request.scope.get("route")
+        path = getattr(route, "path", "")
+        principal = None if path in {"/api/v1/auth/login", "/api/v1/auth/register"} else auth.authenticate(request)
+        request.state.principal = principal
+        uid = principal["id"] if principal else None
+        dataset_id = request.path_params.get("dataset_id")
+        demo = False
+        if dataset_id:
+            access = store.dataset_access(dataset_id)
+            if not access or (not access[1] and (not uid or access[0] != uid)):
+                if not uid:
+                    raise HTTPException(401, "Sign in to access personal datasets.")
+                raise HTTPException(404, "Dataset not found.")
+            demo = access[1]
+            suffix = path.split("{dataset_id}", 1)[-1].lstrip("/")
+            if demo and request.method != "GET" and not (request.method == "POST" and suffix in demo_post_routes):
+                raise HTTPException(403, "Public sample workspaces are read-only. Upload a personal dataset to make changes.")
+            dataset = store.get_dataset(dataset_id)
+            if not dataset:
+                raise HTTPException(404, "Dataset not found.")
+            versions = {v["id"] for v in dataset["versions"]}
+            for key in ("version_id", "baseline_version_id", "current_version_id"):
+                value = request.path_params.get(key) or request.query_params.get(key)
+                if value and value not in versions:
+                    raise HTTPException(404, "Dataset version not found.")
+        if path in {"/api/v1/datasets/upload", "/api/v1/projects"} and request.method == "POST" and not uid:
+            raise HTTPException(401, "Sign in to manage your datasets.")
+        user_token = current_user.set(uid)
+        demo_token = read_only_demo.set(demo)
+        try:
+            yield
+        finally:
+            read_only_demo.reset(demo_token)
+            current_user.reset(user_token)
+
+    app.router.dependencies.append(Depends(authorize))
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def safe_validation_errors(request: Request, exc: RequestValidationError):
+        # Never reflect submitted credentials or other private input in validation errors.
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()
+        ]})
+
+    @app.post("/api/v1/auth/register", status_code=201)
+    def register(req: Credentials, request: Request):
+        return auth.register(req, request)
+
+    @app.post("/api/v1/auth/login")
+    def login(req: Credentials, request: Request):
+        return auth.login(req, request)
+
+    @app.get("/api/v1/auth/me")
+    def me(request: Request):
+        require_user()
+        principal = request.state.principal
+        return {"id": principal["id"], "email": principal["email"]}
+
+    @app.post("/api/v1/auth/logout", status_code=204)
+    def logout(request: Request):
+        require_user()
+        auth.logout(request.state.principal)
+        return Response(status_code=204)
 
     def _get_dataset_and_df(dataset_id: str, version_id: str | None = None) -> tuple[dict[str, Any], pd.DataFrame]:
         ds = store.get_dataset(dataset_id)
@@ -407,16 +493,22 @@ def create_app(
     # --- Projects ---
     @app.get("/api/v1/projects")
     def list_projects() -> list[dict[str, Any]]:
-        return store.list_projects()
+        uid = current_user.get()
+        if uid:
+            store.owned_project(uid, "proj_default")
+        return store.list_projects(user_id=uid)
 
     @app.post("/api/v1/projects", status_code=201)
     def create_project(req: ProjectCreateRequest) -> dict[str, Any]:
-        return store.create_project(name=req.name, industry=req.industry, description=req.description)
+        return store.create_project(name=req.name, industry=req.industry, description=req.description, user_id=require_user())
 
     # --- Datasets & Ingestion ---
     @app.get("/api/v1/datasets")
     def list_datasets(project_id: str | None = None) -> list[dict[str, Any]]:
-        return store.list_datasets(project_id=project_id)
+        uid = current_user.get()
+        if project_id == "proj_default" and uid:
+            project_id = f"proj_user_{uid}"
+        return store.list_datasets(project_id=project_id, user_id=uid)
 
     @app.get("/api/v1/datasets/{dataset_id}")
     def get_dataset(dataset_id: str) -> dict[str, Any]:
@@ -430,6 +522,8 @@ def create_app(
         deleted = store.delete_dataset(dataset_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Dataset not found.")
+        ml_artifacts_cache.pop(dataset_id, None)
+        jobs.remove_dataset(dataset_id)
         return {"deleted": True, "dataset_id": dataset_id}
 
     @app.post("/api/v1/datasets/upload", status_code=201)
@@ -440,49 +534,59 @@ def create_app(
         sheet_name: str | None = Form(None),
         auto_analyze: bool = Form(True),
     ) -> dict[str, Any]:
-        raw_name = Path(file.filename or "upload.csv").name
-        safe_name = re.sub(r"[^a-zA-Z0-9._\- ]+", "_", raw_name)
+        uid = require_user()
+        project_id = store.owned_project(uid, project_id)
+        if not project_id:
+            raise HTTPException(404, "Workspace not found.")
+        raw_name = Path((file.filename or "upload.csv").replace("\\", "/")).name
+        safe_name = re.sub(r"[^a-zA-Z0-9._\- ]+", "_", raw_name)[:240]
         ext = Path(safe_name).suffix.lower()
         loader = UniversalDataLoader(_get_config(industry))
         if ext not in loader.supported_formats:
-            raise HTTPException(status_code=400, detail=f"Unsupported file format: {ext}")
+            raise HTTPException(400, f"Unsupported file format: {ext}")
 
-        upload_dir = PROJECT_ROOT / "data" / "raw" / "uploads"
-        upload_dir.mkdir(parents=True, exist_ok=True)
-        temp_path = upload_dir / f"{uuid.uuid4().hex}_{safe_name}"
+        def duplicate(existing: str):
+            return HTTPException(409, {"code": "duplicate_dataset", "message":
+                "This dataset is already in your workspace. Remove the existing copy to upload it again.",
+                "dataset_id": existing})
 
         max_bytes = int(loader.settings.get("max_file_size_mb", 250)) * 1024 * 1024
-        size = 0
-        with temp_path.open("wb") as out_f:
-            while chunk := await file.read(1024 * 1024):
-                size += len(chunk)
-                if size > max_bytes:
-                    out_f.close()
-                    temp_path.unlink(missing_ok=True)
-                    raise HTTPException(status_code=413, detail="Uploaded file exceeds configured size limit.")
-                out_f.write(chunk)
-
-        try:
-            df, meta = loader.load_universal(temp_path, sheet_name=sheet_name)
-        except Exception as exc:
-            temp_path.unlink(missing_ok=True)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        store.ensure_default_project(project_id)
-        ds = store.register_dataset(
-            project_id=project_id,
-            name=safe_name,
-            industry=industry,
-            df=df,
-            schema_fingerprint=meta.schema_fingerprint,
-            raw_path=meta.archived_path,
-            file_hash=meta.file_hash,
-            is_demo=False,
-        )
-        store.save_artifact(dataset_id=ds["id"], version_id=ds["active_version_id"], kind="ingestion_metadata", payload=_json_safe(meta.to_dict()))
+        with tempfile.TemporaryDirectory(prefix="diq-upload-") as directory:
+            temp_path = Path(directory) / safe_name
+            digest = hashlib.sha256()
+            size = 0
+            with temp_path.open("wb") as out_f:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise HTTPException(413, "Uploaded file exceeds configured size limit.")
+                    digest.update(chunk)
+                    out_f.write(chunk)
+            file_hash = digest.hexdigest()
+            existing = store.find_duplicate(uid, file_hash)
+            if existing:
+                raise duplicate(existing)
+            try:
+                df, meta = loader.load_universal(temp_path, sheet_name=sheet_name, preserve_raw=False)
+            except Exception as exc:
+                raise HTTPException(400, "Could not read this dataset. Check its format and contents.") from exc
+            try:
+                ds = store.register_dataset(project_id=project_id, name=safe_name, industry=industry, df=df,
+                    schema_fingerprint=meta.schema_fingerprint, raw_data=temp_path.read_bytes(),
+                    file_hash=file_hash, user_id=uid)
+            except IntegrityError:
+                existing = store.find_duplicate(uid, file_hash)
+                if existing:
+                    raise duplicate(existing) from None
+                raise
+        metadata = _json_safe(meta.to_dict())
+        for key in ("file_path", "source_path", "archived_path"):
+            if key in metadata:
+                metadata[key] = None
+        store.save_artifact(dataset_id=ds["id"], version_id=ds["active_version_id"], kind="ingestion_metadata", payload=metadata)
         if auto_analyze:
             _run_full_pipeline_sync(ds["id"], ds["active_version_id"])
-        return {"dataset": store.get_dataset(ds["id"]), "metadata": _json_safe(meta.to_dict())}
+        return {"dataset": store.get_dataset(ds["id"]), "metadata": metadata}
 
     @app.post("/api/v1/datasets/demo/{sample_key}", status_code=201)
     def load_demo_workspace(sample_key: str, run_pipeline: bool = True, background: bool = False) -> dict[str, Any]:
@@ -499,11 +603,15 @@ def create_app(
         with demo_lock:
             store.ensure_default_project(demo_proj_id, f"Demo: {sample_key.title()}", spec["industry"], is_demo=True)
             existing = [d for d in store.list_datasets(project_id=demo_proj_id) if d["is_demo"]]
+            if existing and not store.has_database_snapshot(existing[0]["id"]):
+                # Re-create old filesystem-backed shared samples from packaged source.
+                store.delete_dataset(existing[0]["id"])
+                existing = []
             if existing:
                 ds = existing[0]
             else:
                 loader = UniversalDataLoader(_get_config(spec["industry"]))
-                df, meta = loader.load_universal(spec["path"])
+                df, meta = loader.load_universal(spec["path"], preserve_raw=False)
                 ds = store.register_dataset(
                     project_id=demo_proj_id,
                     name=spec["name"],
@@ -549,7 +657,7 @@ def create_app(
         if not ds:
             raise HTTPException(status_code=404, detail="Dataset not found.")
         if background:
-            return jobs.submit("full_analysis", lambda cb, ev: _run_full_pipeline_sync(dataset_id, version_id, cb, ev))
+            return jobs.submit("full_analysis", lambda cb, ev: _run_full_pipeline_sync(dataset_id, version_id, cb, ev), owner_id=require_user(), dataset_id=dataset_id)
         return _run_full_pipeline_sync(dataset_id, version_id)
 
     # --- Dataset Explorer (Server-side Pagination, Sorting, Filtering, Column Inspector, Export) ---
@@ -905,7 +1013,8 @@ def create_app(
         clean_res = _json_safe(res)
         store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="ml", name=req.target_column, payload=clean_res)
         if artifacts:
-            ml_artifacts_cache[dataset_id] = {"result": {**clean_res, "_artifacts": artifacts}}
+            if not read_only_demo.get():
+                ml_artifacts_cache[dataset_id] = {"result": {**clean_res, "_artifacts": artifacts}}
             explain_res = ExplainabilityEngine().explain({**clean_res, "_artifacts": artifacts}, sensitive_column=req.sensitive_column)
             store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="explainability", payload=_json_safe(explain_res))
         return clean_res
@@ -1038,18 +1147,18 @@ def create_app(
 
     @app.get("/api/v1/jobs")
     def list_jobs() -> list[dict[str, Any]]:
-        return jobs.list_jobs()
+        return jobs.list_jobs(owner_id=current_user.get())
 
     @app.get("/api/v1/jobs/{job_id}")
     def get_job(job_id: str) -> dict[str, Any]:
-        j = jobs.get(job_id)
+        j = jobs.get(job_id, owner_id=current_user.get())
         if not j:
             raise HTTPException(status_code=404, detail="Job not found.")
         return j
 
     @app.post("/api/v1/jobs/{job_id}/cancel")
     def cancel_job(job_id: str) -> dict[str, Any]:
-        ok = jobs.cancel(job_id)
+        ok = jobs.cancel(job_id, owner_id=require_user())
         if not ok:
             raise HTTPException(status_code=404, detail="Job not found.")
         return {"status": "cancelled", "job_id": job_id}

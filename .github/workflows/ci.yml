@@ -35,3 +35,31 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test:routes
+
+  postgres-account-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: decisioniq_test
+          POSTGRES_PASSWORD: local_ci_test_only
+          POSTGRES_DB: decisioniq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U decisioniq_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_POSTGRES_URL: postgresql://decisioniq_test:local_ci_test_only@127.0.0.1:5432/decisioniq_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -e . pytest fastapi uvicorn python-multipart sqlalchemy scikit-learn xgboost chardet matplotlib httpx statsmodels scipy duckdb pyarrow openpyxl pandera pyyaml psutil
+      - name: Test PostgreSQL account persistence
+        run: pytest tests/test_postgres_accounts.py -v

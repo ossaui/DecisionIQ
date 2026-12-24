@@ -6,6 +6,8 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { AI_ANALYST_NAV_ITEM, NAV_GROUPS } from '@/lib/navigation';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api/client';
+import { useAuth } from '@/providers/auth';
+import { useRouter } from 'next/navigation';
 import { useWorkspace } from '@/providers/workspace';
 import type { NavPage } from '@/types/decisioniq';
 
@@ -22,6 +24,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     refreshWorkspace, analysisBusy, setAnalysisBusy, onboardingOpen, setOnboardingOpen,
   } = useWorkspace();
   const queryClient = useQueryClient();
+  const { user, logout } = useAuth();
+  const router = useRouter();
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
@@ -31,7 +37,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const activeItem = analystActive ? AI_ANALYST_NAV_ITEM : activeGroup?.items.find((item) => item.id === page);
 
   const navigate = (id: NavPage) => {
-    setPage(id);
+    if (!user && (id === 'datasets' || id === 'projects')) router.push('/auth/');
+    else setPage(id);
     setOpenGroup(null);
     setMobileOpen(false);
     if (id !== page) setContextOpen(false);
@@ -66,7 +73,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   const handleRunAnalysis = async () => {
-    if (!activeDatasetId || analysisBusy) return;
+    if (!activeDatasetId || activeDataset?.is_demo || analysisBusy) return;
     setAnalysisBusy(true);
     try {
       await api.analyzeDataset(activeDatasetId, false);
@@ -94,20 +101,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const handleClearDataset = async () => {
     if (!activeDatasetId) return;
-    const idToDelete = activeDatasetId;
-    const name = activeDataset?.name || 'dataset';
+    // Clear is a navigation action, not permanent deletion.
     setActiveDatasetId(null);
     setActiveVersionId(null);
     queryClient.clear();
-    try {
-      await api.deleteDataset(idToDelete);
-      await refreshWorkspace();
-      pushToast('info', `Removed ${name}.`);
-    } catch {
-      await refreshWorkspace();
-      pushToast('info', `Cleared active dataset.`);
-    }
   };
+
+  const signOut = async () => {
+    setSigningOut(true);
+    try { await logout(); }
+    catch { pushToast('error', 'Could not revoke your session. Check your connection and try again.'); }
+    finally { setSigningOut(false); }
+  };
+
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -149,6 +155,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <span className="material-symbols-outlined text-[18px] diq-analyst-icon" aria-hidden="true">{AI_ANALYST_NAV_ITEM.icon}</span>
               <span className="diq-analyst-label">{AI_ANALYST_NAV_ITEM.label}</span>
             </button>
+            <div className="relative">
+              <button type="button" className="diq-icon-button" aria-label={user ? 'Account menu' : 'Sign in'} title={user?.email || 'Sign in'} aria-expanded={user ? accountOpen : undefined} onClick={() => user ? setAccountOpen(v => !v) : router.push('/auth/')}>
+                {user ? <span className="w-6 h-6 rounded-full bg-light-primary text-light-on-primary grid place-items-center text-label-md font-bold">{user.email[0].toUpperCase()}</span> : <span className="material-symbols-outlined text-[20px]">person</span>}
+              </button>
+              {user && accountOpen && <div className="diq-menu !left-auto right-0 min-w-[245px]">
+                <div className="p-3 max-w-[280px]"><p className="text-label-sm text-light-on-surface-variant">Signed in as</p><p className="text-body-sm break-all mt-1">{user.email}</p></div>
+                <button type="button" className="diq-menu-item" onClick={() => { setAccountOpen(false); navigate('datasets'); }}><span className="material-symbols-outlined text-[18px]">folder</span> My datasets</button>
+                <button type="button" disabled={signingOut} className="diq-menu-item" onClick={signOut}><span className="material-symbols-outlined text-[18px]">logout</span>{signingOut ? 'Signing out…' : 'Logout'}</button>
+              </div>}
+            </div>
             <button type="button" onClick={() => setCommandOpen(true)} className="diq-icon-button" title="Search commands (Ctrl+K)" aria-label="Open command palette">
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">search</span>
             </button>
@@ -193,25 +209,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <button
                 type="button"
                 onClick={handleClearDataset}
-                aria-label="Clear and remove dataset"
-                title="Clear and remove dataset"
+                aria-label="Clear active dataset"
+                title="Clear active dataset"
                 className="diq-btn-secondary !px-2 !py-1 text-label-sm"
               >
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
                 Clear
               </button>
             )}
-            {activeDataset?.is_demo && <StatusBadge status="warning" text="Sample data" />}
+            {activeDataset?.is_demo && <StatusBadge status="warning" text="Read-only sample" />}
           </div>
           {!!activeDataset?.versions?.length && <select aria-label="Dataset version" value={activeVersionId || ''} onChange={(e) => setActiveVersionId(e.target.value)}>
             {activeDataset.versions.map((v) => <option key={v.id} value={v.id}>v{v.version_number} · {v.row_count.toLocaleString()} rows</option>)}
           </select>}
-          {activeDataset && <select aria-label="Industry adapter" value={activeDataset.industry} onChange={(e) => handleIndustrySwitch(e.target.value)}>
+          {activeDataset && <select aria-label="Industry adapter" value={activeDataset.industry} disabled={activeDataset.is_demo} onChange={(e) => handleIndustrySwitch(e.target.value)}>
             {['generic', 'retail', 'banking', 'manufacturing'].map((industry) => <option key={industry} value={industry}>{industry.charAt(0).toUpperCase() + industry.slice(1)}</option>)}
           </select>}
           <div className="flex items-center flex-wrap gap-2 sm:ml-auto">
             {page === 'explorer' && <input value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="Filter columns…" aria-label="Search columns" />}
-            {activeDatasetId && <button type="button" onClick={handleRunAnalysis} disabled={analysisBusy} className="diq-btn-secondary text-label-md">
+            {activeDatasetId && !activeDataset?.is_demo && <button type="button" onClick={handleRunAnalysis} disabled={analysisBusy} className="diq-btn-secondary text-label-md">
               <span className={`material-symbols-outlined text-[16px] ${analysisBusy ? 'animate-spin' : ''}`} aria-hidden="true">{analysisBusy ? 'sync' : 'play_arrow'}</span>
               {analysisBusy ? 'Analyzing…' : 'Run pipeline'}
             </button>}

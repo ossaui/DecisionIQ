@@ -48,9 +48,17 @@ class AIAnalystEngine:
     def run_readonly_sql(cls, df: pd.DataFrame, sql: str, limit: int = 100) -> dict[str, Any]:
         """Execute a validated read-only SQL query against in-memory DuckDB table `dataset`."""
         cleaned = cls.validate_readonly_sql(sql)
-        con = duckdb.connect(database=":memory:")
+        con = duckdb.connect(database=":memory:", config={
+            "enable_external_access": "false",
+            "autoinstall_known_extensions": "false",
+            "autoload_known_extensions": "false",
+            "allow_unsigned_extensions": "false",
+            "threads": "1",
+            "memory_limit": "128MB",
+        })
         try:
             con.register("dataset", df)
+            con.execute("SET lock_configuration = true")
             wrapped = f"SELECT * FROM ({cleaned}) AS _q LIMIT {int(limit)}"
             cur = con.execute(wrapped)
             cols = [desc[0] for desc in cur.description]
@@ -313,11 +321,9 @@ class AIAnalystEngine:
             )
             if resp.status_code == 200:
                 return resp.json()["choices"][0]["message"]["content"], None
-            try:
-                err_msg = resp.json().get("error", {}).get("message", "") or resp.text[:160]
-            except Exception:
-                err_msg = resp.text[:160]
-            return None, f"HTTP {resp.status_code}: {err_msg}"
+            # Provider errors can echo API keys, request contents, or internal URLs.
+            reason = {401: "LLM credentials rejected", 403: "LLM permission denied",
+                      429: "LLM rate limit or quota exceeded"}.get(resp.status_code, "LLM request failed")
+            return None, f"HTTP {resp.status_code}: {reason}"
         except Exception as exc:
-            safe_msg = re.sub(r"sk-[A-Za-z0-9_\-]+", "sk-***", str(exc))[:160]
-            return None, f"{type(exc).__name__}: {safe_msg}" if safe_msg else type(exc).__name__
+            return None, f"LLM connection failed ({type(exc).__name__})"
