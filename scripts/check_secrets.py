@@ -15,6 +15,29 @@ PEM = re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY
 DATA = re.compile(rb"[A-Za-z0-9+/]{28,}={0,2}")
 
 
+def history_lines(stream):
+    """Summarize possible source types without printing any Git patch or path."""
+    location = "unclassified"
+    for line in stream:
+        if line.startswith(b"+++ "):
+            lower = line.lower()
+            if b"node_modules/" in lower or b"site-packages/" in lower or b"vendor/" in lower:
+                location = "vendored dependency"
+            elif b"test" in lower or b"fixture" in lower:
+                location = "test or fixture"
+            elif lower.endswith((b".pem\n", b".key\n")):
+                location = "key file"
+            elif lower.endswith((b".js\n", b".map\n")):
+                location = "JS or bundle"
+            else:
+                location = "other"
+        elif line.startswith(b"+"):
+            if PEM.search(line):
+                print("PEM context:", location, "standalone" if PEM.fullmatch(line[1:].strip()) else "embedded",
+                      "paired" if b"-----END " in line else "no inline end")
+            yield line[1:]
+
+
 def scan(lines):
     counts = Counter()
     pending = False
@@ -59,7 +82,7 @@ if __name__ == "__main__":
     print("Workspace categories:", dict(counts))
     if not sys.argv[1:]:
         proc = subprocess.Popen(["git", "log", "--all", "-p", "--format=", "--no-ext-diff"], stdout=subprocess.PIPE)
-        history = scan(line[1:] for line in proc.stdout if line.startswith(b"+") and not line.startswith(b"+++ "))
+        history = scan(history_lines(proc.stdout))
         if proc.wait():
             sys.exit("Cannot inspect repository history")
         print("History categories:", dict(history))
