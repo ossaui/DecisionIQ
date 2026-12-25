@@ -4,9 +4,10 @@ import json
 from contextlib import asynccontextmanager
 import logging
 import os
+import ssl
 from threading import Event, Thread
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
@@ -25,15 +26,55 @@ def _url(value):
     return url.set(drivername="postgresql+psycopg")
 
 
+def _connection_failure(error):
+    # libpq messages may include credentials, server names and private paths.
+    detail = str(error).lower()
+    for pattern, category in (
+        ("certificate verify failed", "certificate"),
+        ("root certificate", "ca-file"),
+        ("password authentication failed", "authentication"),
+        ("does not support ssl", "tls-unsupported"),
+        ("channel binding", "channel-binding"),
+        ("does not match host", "hostname"),
+        ("name resolution", "dns"),
+        ("translate host", "dns"),
+        ("timeout", "timeout"),
+        ("refused", "refused"),
+        ("ssl error", "tls"),
+        ("connection is insecure", "insecure"),
+        ("endpoint", "endpoint"),
+    ):
+        if pattern in detail:
+            return category
+    return "other"
+
+
+def _engine(url, side):
+    engine = create_engine(url, poolclass=NullPool, hide_parameters=True,
+                           connect_args={"connect_timeout": 15, "application_name": "decisioniq-mirror"})
+
+    @event.listens_for(engine, "handle_error")
+    def diagnose(context):
+        if context.connection is None:
+            log.error("DecisionIQ standby %s connection failed (%s)",
+                      side, _connection_failure(context.original_exception))
+
+    return engine
+
+
 def _engines(source, dest):
     src, dst = _url(source), _url(dest)
     if (src.host, src.database) == (dst.host, dst.database):
         raise ValueError("Standby must be a separate database")
     if not dst.host.endswith(".neon.tech") or "-pooler." in dst.host or dst.query.get("sslmode") != "verify-full":
         raise ValueError("Verified Neon TLS required")
-    options = dict(poolclass=NullPool, hide_parameters=True, connect_args={"connect_timeout": 12})
-    return (create_engine(src.update_query_dict({"sslmode": "require"}) if "sslmode" not in src.query else src,
-                          **options), create_engine(dst, **options))
+    if dst.query.get("sslrootcert") == "system":
+        bundle = ssl.get_default_verify_paths().cafile
+        if bundle:
+            dst = dst.update_query_dict({"sslrootcert": bundle})
+    if "sslmode" not in src.query:
+        src = src.update_query_dict({"sslmode": "require"})
+    return _engine(src, "source"), _engine(dst, "target")
 
 
 def _layout(conn):
