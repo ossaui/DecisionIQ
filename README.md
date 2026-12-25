@@ -248,3 +248,9 @@ DecisionIQ is an analytical **prototype**, not a certified multi-tenant producti
 - **Extensions:** external BI connectors, account-based usage quotas and payment workflows are future scope, not current features.
 
 **Built for evidence-first data science:** inspect the data, test the model, and challenge the decision before acting.
+
+### Security and privacy
+
+See [security review](docs/SECURITY_AUDIT.md) and the [release checklist](docs/DEPLOYMENT.md#security-release-checklist). Personal uploads require authentication. The default file ceiling is 25 MiB (8 MiB for JSON), 250,000 rows, 512 columns and five million cells, whichever applies first. CSV fields are subject to the Python CSV parser limit. Workbooks have separate expansion limits. SQLite imports read ordinary tables only. User patterns must use RE2-compatible syntax. Analyst SQL accepts a restricted range of SELECT/CTE analytics on the dataset.
+
+When an LLM key is enabled, the question and selected findings, potentially including labels, statistical values and identifiers, go to the configured HTTPS provider. Redaction is best effort. Leave the key unset for local deterministic processing. Explicit SQL is handled locally. Never commit keys or put them in NEXT_PUBLIC_* variables. Use DECISIONIQ_LLM_HOSTS to restrict provider hosts and DECISIONIQ_UPLOAD_MB to lower the upload cap. These are backend variables.

@@ -116,3 +116,14 @@ test('AI Analyst treats model-supplied HTML as text rather than executable marku
   assert.ok(!html.includes('<img'));
   assert.ok(!html.includes('<script'));
 });
+
+test('CSV headers and values are escaped without changing numbers', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { default: ts } = await import('typescript');
+  const source = readFileSync(new URL('../lib/csv.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } });
+  const { csvCell } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+  assert.equal(csvCell(' =2+2'), '"\' =2+2"');
+  assert.equal(csvCell('a,"b"'), '"a,""b"""');
+  assert.equal(csvCell(-12), '"-12"');
+});

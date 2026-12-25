@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { EChartBox } from '@/components/charts/EChartBox';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { csvCell } from '@/lib/csv';
 import { api } from '@/lib/api/client';
 import { useWorkspace } from '@/providers/workspace';
 
@@ -127,12 +128,13 @@ export const ExplorerPage: React.FC = () => {
   const exportVisibleCsv = () => {
     if (!gridRows.length) return;
     const headers = gridCols;
-    const lines = [headers.join(','), ...gridRows.map((r: any) => headers.map((h: string) => JSON.stringify(r[h] ?? '')).join(','))];
+    const lines = [headers.map(csvCell).join(','), ...gridRows.map((r: any) => headers.map((h: string) => csvCell(r[h])).join(','))];
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${activeDataset?.name || 'dataset'}_filtered_page${pageIdx}.csv`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   return (

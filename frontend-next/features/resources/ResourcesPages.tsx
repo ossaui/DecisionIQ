@@ -112,12 +112,12 @@ export const AIAnalystPage: React.FC = () => {
     <div className="flex flex-col gap-gutter-xl">
       <div className="pt-2 pb-3">
         <h1 className="diq-hero-title">Your data, <em>in conversation.</em></h1>
-        <p className="text-body-md text-light-on-surface-variant mt-4 max-w-2xl">Ask the grounded analyst for evidence from your analytical artifacts, or run read-only DuckDB SQL. No paid API is required.</p>
+        <p className="text-body-md text-light-on-surface-variant mt-4 max-w-2xl">Ask the grounded analyst for evidence from your analytical artifacts, or run read-only DuckDB SQL. When AI is enabled, your question and selected findings may be sent to an external AI provider. Avoid sharing sensitive details.</p>
       </div>
       <section className="diq-card flex flex-col gap-5 max-w-5xl w-full mx-auto">
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); ask(); }}>
           <label className="font-title text-title-md" htmlFor="analyst-question"><span className="material-symbols-outlined text-light-primary mr-2" aria-hidden="true">auto_awesome</span>Ask analyst</label>
-          <textarea id="analyst-question" value={question} onChange={(e) => setQuestion(e.target.value)}
+          <textarea id="analyst-question" maxLength={4096} value={question} onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }}
             placeholder="What should I investigate in this dataset?"
             rows={3} className="w-full resize-y rounded-xl border border-light-outline-variant bg-light-surface-container-low p-4 text-body-lg" />
@@ -205,6 +205,7 @@ export const ReportsPage: React.FC = () => {
       a.href = url;
       a.download = `decisioniq_${audience}_report.${fmt}`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       pushToast('success', `Exported ${audience} report (${fmt.toUpperCase()}).`);
     } catch (err: any) {
       pushToast('error', err.message);

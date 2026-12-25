@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from html import escape
 import json
 import textwrap
 from datetime import datetime, timezone
@@ -18,6 +19,14 @@ import pandas as pd
 
 ReportAudience = Literal["executive", "data_quality", "statistical", "ml", "decision"]
 ExportFormat = Literal["pdf", "html", "json", "csv", "xlsx"]
+
+
+def spreadsheet_rows(rows):
+    def safe(value):
+        if isinstance(value, str) and value.lstrip().lstrip("\ufeff").lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
+            return "'" + value
+        return value
+    return pd.DataFrame([{k: safe(v) for k, v in row.items()} for row in rows])
 
 
 class ReportGenerator:
@@ -221,7 +230,7 @@ class ReportGenerator:
                 for item in sec["items"]:
                     rows.append({"section": sec["title"], "finding": item})
             buf = io.StringIO()
-            pd.DataFrame(rows).to_csv(buf, index=False)
+            spreadsheet_rows(rows).to_csv(buf, index=False)
             return buf.getvalue().encode("utf-8"), "text/csv", "csv"
 
         if fmt == "xlsx":
@@ -240,26 +249,26 @@ class ReportGenerator:
                 {"Field": "Columns", "Value": payload["dimensions"]["columns"]},
             ]
             with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-                pd.DataFrame(meta_rows).to_excel(writer, sheet_name="Overview", index=False)
-                pd.DataFrame(rows).to_excel(writer, sheet_name="Findings", index=False)
+                spreadsheet_rows(meta_rows).to_excel(writer, sheet_name="Overview", index=False)
+                spreadsheet_rows(rows).to_excel(writer, sheet_name="Findings", index=False)
             return buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
 
         if fmt == "html":
             sec_html = "\n".join(
                 f"<section style='background:#FFFFFF;border:1px solid #C4C5D9;border-radius:12px;padding:20px;margin-bottom:16px;'>"
-                f"<h2 style='margin:0 0 10px 0;color:#0032C7;font-size:16px;'>{sec['title']}</h2>"
+                f"<h2 style='margin:0 0 10px 0;color:#0032C7;font-size:16px;'>{escape(str(sec['title']))}</h2>"
                 f"<ul style='margin:0;padding-left:20px;color:#1A1B25;line-height:1.6;'>"
-                + "".join(f"<li>{item}</li>" for item in sec["items"])
+                + "".join(f"<li>{escape(str(item))}</li>" for item in sec["items"])
                 + "</ul></section>"
                 for sec in payload["sections"]
             )
             html = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>{payload['title']}</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>{escape(str(payload['title']))}</title></head>
 <body style="font-family:'Instrument Sans',system-ui,sans-serif;background:#F7F9FC;color:#1A1B25;max-width:960px;margin:32px auto;padding:0 24px;">
   <header style="border-bottom:2px solid #0032C7;padding-bottom:16px;margin-bottom:24px;">
     <div style="font-size:12px;font-weight:600;color:#006A61;text-transform:uppercase;letter-spacing:0.5px;">DecisionIQ · From Untrusted Data to Trusted Decisions</div>
-    <h1 style="margin:6px 0 4px 0;font-size:26px;">{payload['title']}</h1>
-    <div style="font-family:monospace;font-size:13px;color:#444656;">{payload['dataset_name']} · {payload['industry']} · {payload['dimensions']['rows']:,} rows × {payload['dimensions']['columns']} cols · {payload['generated_at']}</div>
+    <h1 style="margin:6px 0 4px 0;font-size:26px;">{escape(str(payload['title']))}</h1>
+    <div style="font-family:monospace;font-size:13px;color:#444656;">{escape(str(payload['dataset_name']))} · {escape(str(payload['industry']))} · {payload['dimensions']['rows']:,} rows × {escape(str(payload['dimensions']['columns']))} cols · {escape(str(payload['generated_at']))}</div>
   </header>
   {sec_html}
 </body></html>"""
