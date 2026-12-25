@@ -311,7 +311,11 @@ class AIAnalystEngine:
                                 "You are DecisionIQ AI Analyst, a helpful conversational data science assistant. "
                                 "Answer the user's question directly and clearly in natural prose (with concise bullet "
                                 "points or next steps when helpful) using ONLY the verified facts provided below. "
-                                "Never invent numbers, causal claims, or external facts."
+                                "Never invent numbers, causal claims, or external facts. "
+                                "Use short paragraphs, Markdown bold, headings, and simple bullet lists for readability. "
+                                "Write formulas in ordinary text using Unicode symbols and parentheses, for example "
+                                "(revenue − cost) / revenue × 100, not LaTeX or dollar-sign math delimiters. "
+                                "Preserve the verified numeric values and column names exactly."
                             ),
                         },
                         {"role": "user", "content": f"Question: {question}\n\nVerified Analytical Facts:\n{grounded_facts}"},
