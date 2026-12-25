@@ -31,24 +31,24 @@ if __name__ == "__main__":
     if not sys.argv[1:]:
         proc = subprocess.Popen(["git", "log", "--all", "-p", "--format=", "--no-ext-diff"], stdout=subprocess.PIPE)
         categories = Counter()
-    for line in proc.stdout:
-        if not line.startswith(b"+"):
-            continue
-        match = PATTERN.search(line)
-        if match:
-            value = match.group()
-            kind = next((label for prefix, label in (
-                (b"postgres", "database URI"), (b"AKIA", "AWS identifier"),
-                (b"-----", "private key marker"), (b"sk-", "provider token"),
-                (b"gsk_", "Groq token"), (b"gh", "source control token")
-            ) if value.startswith(prefix)), "other")
-            if kind == "database URI" and b"USER:PASSWORD@" in value:
-                kind = "documented database placeholder"
-            if match.start() > 1 and line[match.start()-1:match.start()].isalnum():
-                kind += " embedded in longer word"
-            categories[kind] += 1
-    matches = sum(categories.values())
-    print("Match categories:", dict(categories))
+        for line in proc.stdout:
+            if not line.startswith(b"+"):
+                continue
+            match = PATTERN.search(line)
+            if match:
+                value = match.group()
+                kind = next((label for prefix, label in (
+                    (b"postgres", "database URI"), (b"AKIA", "AWS identifier"),
+                    (b"-----", "private key marker"), (b"sk-", "provider token"),
+                    (b"gsk_", "Groq token"), (b"gh", "source control token")
+                ) if value.startswith(prefix)), "other")
+                if kind == "database URI" and b"USER:PASSWORD@" in value:
+                    kind = "documented database placeholder"
+                if match.start() > 1 and line[match.start()-1:match.start()].isalnum():
+                    kind += " embedded in longer word"
+                categories[kind] += 1
+        matches = sum(categories.values())
+        print("Match categories:", dict(categories))
         if proc.wait():
             sys.exit("Cannot inspect repository history")
         print(f"History lines needing private review: {matches}")
