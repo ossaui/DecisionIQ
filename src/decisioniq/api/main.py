@@ -193,7 +193,10 @@ def create_app(
     processed_dir: str | Path | None = None,
     jwt_secret: str | None = None,
 ) -> FastAPI:
+    from decisioniq.storage.standby import configure
+
     app = FastAPI(
+        lifespan=configure() if db_path is None else None,
         title="DecisionIQ Universal Data Intelligence API",
         version="2.0.0",
         description="Universal Data Intelligence & Decision Engineering Platform — From Untrusted Data to Trusted Decisions.",
