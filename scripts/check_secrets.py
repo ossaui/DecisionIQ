@@ -1,56 +1,68 @@
-"""Heuristic secret check. Never print matches or file contents."""
-import re
+"""Heuristic checks. Emit counts only, never matches, content or locations."""
 from collections import Counter
+from pathlib import Path
+import re
 import subprocess
 import sys
-from pathlib import Path
 
 PATTERN = re.compile(
-    rb"(?:sk-(?:proj-)?|gsk_|ghp_|github_pat_)[A-Za-z0-9_-]{25,}|AKIA[A-Z0-9]{16}|"
-    rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|"
-    rb"postgres(?:ql)?(?:\+psycopg)?://[^:\s/]+:[^@\s]{8,}@(?!127\.0\.0\.1|localhost)"
+    rb"(?<![a-zA-Z0-9])(?:sk-(?:proj-)?|gsk_|ghp_|github_pat_)[A-Za-z0-9_-]{25,}|"
+    rb"(?<![a-zA-Z0-9])AKIA[A-Z0-9]{16}(?![a-zA-Z0-9])|"
+    rb"postgres(?:ql)?(?:\+psycopg)?://(?!USER:PASSWORD@)[^:\s/]+:[^@\s]{8,}@"
+    rb"(?!127\.0\.0\.1|localhost)"
 )
+PEM = re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----")
+DATA = re.compile(rb"[A-Za-z0-9+/]{28,}={0,2}")
 
 
-def scan_files(roots):
-    count = hits = 0
+def scan(lines):
+    counts = Counter()
+    pending = False
+    for line in lines:
+        if pending:
+            counts["key material" if DATA.search(line) else "marker only"] += 1
+            pending = False
+        if PATTERN.search(line):
+            counts["credential pattern"] += 1
+        marker = PEM.search(line)
+        if marker:
+            tail = line[marker.end():]
+            if DATA.search(tail) or b"-----END " in tail:
+                counts["key material"] += 1
+            elif tail.strip() in (b"", b"\\n"):
+                pending = True
+            else:
+                counts["marker only"] += 1
+    if pending:
+        counts["marker only"] += 1
+    return counts
+
+
+def check_files(roots):
+    counts = Counter()
     for root in roots:
         for file in Path(root).rglob("*"):
-            if not file.is_file() or file.is_symlink() or set(file.parts) & {"node_modules", ".next", ".git", "__pycache__", ".pytest_cache", ".venv"}:
+            if not file.is_file() or file.is_symlink() or set(file.parts) & {
+                "node_modules", ".next", ".git", "__pycache__", ".pytest_cache", ".venv"
+            }:
                 continue
-            if file.suffix not in {".ts", ".tsx", ".py", ".html", ".js", ".mjs", ".md", ".yaml", ".yml", ".toml", ".example", ".json"}:
+            if file.suffix not in {".ts", ".tsx", ".py", ".html", ".js", ".mjs", ".md", ".yaml", ".yml",
+                                   ".toml", ".example", ".json", ".pem", ".key", ".env", ".txt"} and file.name != "Dockerfile":
                 continue
-            count += 1
-            hits += bool(PATTERN.search(file.read_bytes()))
-    print(f"Checked {count} files. Files needing private review: {hits}")
-    return hits
+            with file.open("rb") as source:
+                counts.update(scan(source))
+    return counts
 
 
 if __name__ == "__main__":
-    hits = scan_files(sys.argv[1:] or ["src", "frontend-next", "configs", "tests", "docs", ".github", "scripts"])
+    counts = check_files(sys.argv[1:] or ["."])
+    print("Workspace categories:", dict(counts))
     if not sys.argv[1:]:
         proc = subprocess.Popen(["git", "log", "--all", "-p", "--format=", "--no-ext-diff"], stdout=subprocess.PIPE)
-        categories = Counter()
-        for line in proc.stdout:
-            if not line.startswith(b"+"):
-                continue
-            match = PATTERN.search(line)
-            if match:
-                value = match.group()
-                kind = next((label for prefix, label in (
-                    (b"postgres", "database URI"), (b"AKIA", "AWS identifier"),
-                    (b"-----", "private key marker"), (b"sk-", "provider token"),
-                    (b"gsk_", "Groq token"), (b"gh", "source control token")
-                ) if value.startswith(prefix)), "other")
-                if kind == "database URI" and b"USER:PASSWORD@" in value:
-                    kind = "documented database placeholder"
-                if match.start() > 1 and line[match.start()-1:match.start()].isalnum():
-                    kind += " embedded in longer word"
-                categories[kind] += 1
-        matches = sum(categories.values())
-        print("Match categories:", dict(categories))
+        history = scan(line[1:] for line in proc.stdout if line.startswith(b"+") and not line.startswith(b"+++ "))
         if proc.wait():
             sys.exit("Cannot inspect repository history")
-        print(f"History lines needing private review: {matches}")
-        hits += matches
-    sys.exit(int(hits > 0))
+        print("History categories:", dict(history))
+        counts.update(history)
+    # A PEM label alone (e.g. in a parser) contains no key bytes.
+    sys.exit(int(bool(counts["key material"] or counts["credential pattern"])))
