@@ -137,3 +137,16 @@ def test_promotion_gate(monkeypatch):
     monkeypatch.setattr(standby, "run", lambda promote: True)
     standby.configure()
     assert os.environ["DATABASE_URL"] == "target"
+
+
+def test_connection_diagnostics(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(standby.ssl, "get_default_verify_paths",
+                        lambda: SimpleNamespace(cafile="/etc/ssl/certs/ca-certificates.crt"))
+    src, dst = standby._engines("postgresql://localhost/app",
+        "postgresql://example.neon.tech/app?sslmode=verify-full&sslrootcert=system")
+    assert dst.url.query["sslrootcert"] == "/etc/ssl/certs/ca-certificates.crt"
+    assert dst.url.query["sslmode"] == "verify-full"
+    assert src.url.query["sslmode"] == "require"
+    assert standby._connection_failure(Exception("private path: certificate verify failed")) == "certificate"
+    assert standby._connection_failure(Exception("private path")) == "other"
