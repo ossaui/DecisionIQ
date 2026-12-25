@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { HonestStateCard, StatusBadge } from '@/components/StatusBadge';
+import { AnalystAnswer } from '@/components/AnalystAnswer';
 import { api } from '@/lib/api/client';
 import type { ReportFormat } from '@/types/api';
 import { useWorkspace } from '@/providers/workspace';
@@ -144,7 +145,7 @@ export const AIAnalystPage: React.FC = () => {
               <span className="font-title text-title-md">{item.q}</span>
               <StatusBadge status="computed" text={item.res.mode} />
             </div>
-            <pre className="whitespace-pre-wrap break-words font-body text-body-lg leading-relaxed text-light-on-surface dark:text-dark-on-surface">{item.res.answer}</pre>
+            <AnalystAnswer answer={item.res.answer} />
             {item.res.sql_executed?.rows && (
               <div className="overflow-x-auto border border-light-outline-variant rounded">
                 <table className="w-full text-left font-mono text-mono-sm">
