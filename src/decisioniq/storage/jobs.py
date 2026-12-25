@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
+
+
+class QueueFull(Exception):
+    pass
 
 
 @dataclass
@@ -31,6 +36,8 @@ class JobManager:
     """Thread-pool background job runner for long-running analytical pipelines."""
 
     def __init__(self, max_workers: int = 3):
+        self._capacity = threading.BoundedSemaphore(max_workers + 4)
+        self._completed = []
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="decisioniq-job")
         self._jobs: dict[str, JobState] = {}
         self._owners: dict[str, str | None] = {}
@@ -45,6 +52,8 @@ class JobManager:
         fn: Callable[[Callable[[str, float, str], None], threading.Event], Any],
         *, owner_id: str | None = None, dataset_id: str | None = None,
     ) -> dict[str, Any]:
+        if not self._capacity.acquire(blocking=False):
+            raise QueueFull()
         job_id = f"job_{uuid.uuid4().hex}"
         cancel_event = threading.Event()
         state = JobState(job_id=job_id, job_type=job_type)
@@ -81,15 +90,30 @@ class JobManager:
                         st.message = "Completed"
                         st.result = res
                     st.updated_at = datetime.now(timezone.utc).isoformat()
-            except Exception as exc:
+            except Exception:
+                logging.getLogger("decisioniq.security").error("analysis_job_failed")
                 with self._lock:
                     st = self._jobs[job_id]
                     st.status = "cancelled" if cancel_event.is_set() else "failed"
-                    st.error = str(exc)
-                    st.message = f"Failed: {exc}"
+                    st.error = "Analysis failed. Check the dataset and try again."
+                    st.message = st.error
                     st.updated_at = datetime.now(timezone.utc).isoformat()
 
-        self._executor.submit(runner)
+        def finished(_future):
+            with self._lock:
+                self._completed.append(job_id)
+                while len(self._completed) > 64:
+                    old = self._completed.pop(0)
+                    for mapping in (self._jobs, self._cancel_events, self._owners, self._datasets):
+                        mapping.pop(old, None)
+                    self._removed.discard(old)
+            self._capacity.release()
+
+        try:
+            self._executor.submit(runner).add_done_callback(finished)
+        except Exception:
+            self._capacity.release()
+            raise
         return state.to_dict()
 
     def get(self, job_id: str, owner_id: str | None = None) -> dict[str, Any] | None:

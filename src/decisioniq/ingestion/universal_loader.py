@@ -108,7 +108,8 @@ def compute_dataset_fingerprint(
 
 def detect_encoding(path: Path, sample_bytes: int = 131_072) -> str:
     """Detect text file encoding using BOM inspection, chardet, and UTF-8 validation."""
-    raw = path.read_bytes()[:sample_bytes]
+    with path.open("rb") as source:
+        raw = source.read(sample_bytes)
     if not raw:
         return "utf-8"
 
@@ -139,7 +140,7 @@ def detect_delimiter(path: Path, encoding: str = "utf-8", sample_lines: int = 25
     lines: list[str] = []
     with path.open("r", encoding=encoding, errors="replace") as f:
         for _ in range(sample_lines):
-            line = f.readline()
+            line = f.readline(8192)
             if not line:
                 break
             if line.strip():
@@ -259,9 +260,11 @@ class UniversalDataLoader(DataLoader):
         if not path.is_file():
             raise FileNotFoundError(f"SQLite file not found: {path}")
         try:
-            with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
+            with sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True) as conn:
+                conn.execute("PRAGMA trusted_schema=OFF")
+                conn.execute("PRAGMA query_only=ON")
                 rows = conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                    "SELECT name FROM sqlite_master WHERE type='table' AND rootpage > 0 AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 512"
                 ).fetchall()
             return [r[0] for r in rows]
         except Exception as exc:
@@ -473,7 +476,11 @@ class UniversalDataLoader(DataLoader):
                 extra["available_sheets"] = tables
                 quoted = '"' + chosen_table.replace('"', '""') + '"'
                 limit_clause = f" LIMIT {int(max_rows)}" if max_rows is not None else ""
-                with sqlite3.connect(f"file:{read_path}?mode=ro", uri=True) as conn:
+                with sqlite3.connect(Path(read_path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True) as conn:
+                    conn.execute("PRAGMA trusted_schema=OFF")
+                    conn.execute("PRAGMA query_only=ON")
+                    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 4 * 1024 * 1024)
+                    conn.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 512)
                     df = pd.read_sql_query(f"SELECT * FROM {quoted}{limit_clause}", conn)
             else:
                 raise UnsupportedFormatError(f"Unsupported format: {ext}")

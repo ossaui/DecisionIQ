@@ -99,7 +99,7 @@ class ColumnContract(BaseModel):
 
         if self.pattern is not None:
 
-            import re
+            from .safe_pattern import compile_pattern
 
             if self.dtype not in {
                 "string", "category"
@@ -108,12 +108,7 @@ class ColumnContract(BaseModel):
                     "Pattern requires string data."
                 )
 
-            try:
-                re.compile(self.pattern)
-            except re.error as error:
-                raise ValueError(
-                    f"Invalid regex: {error}"
-                ) from error
+            compile_pattern(self.pattern)
 
         if (
             self.date_format is not None

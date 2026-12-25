@@ -1,0 +1,16 @@
+.git
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+**/out
+**/__pycache__
+.venv
+upload
+logs
+reports
+data/raw
+data/warehouse
+data/processed
+*.pem
+*.key

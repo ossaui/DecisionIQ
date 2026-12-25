@@ -43,7 +43,7 @@ function themeOption(option: EChartsCoreOption, dark: boolean): EChartsCoreOptio
     ...themed,
     animation: reduce ? false : themed.animation ?? true,
     textStyle: {color: foreground, fontFamily: 'Instrument Sans Variable, system-ui, sans-serif', ...themed.textStyle},
-    tooltip: { backgroundColor: dark ? '#17191B' : '#FFFFFF', borderColor: border, textStyle: {color: dark ? '#F1F2F0' : '#1C1D20'}, ...themed.tooltip },
+    tooltip: { backgroundColor: dark ? '#17191B' : '#FFFFFF', borderColor: border, textStyle: {color: dark ? '#F1F2F0' : '#1C1D20'}, ...themed.tooltip, renderMode: 'richText' },
   };
 }
 

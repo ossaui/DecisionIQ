@@ -45,7 +45,7 @@ async function authorizedFetch(path: string, init?: RequestInit): Promise<Respon
   const token = accessToken;
   const headers = new Headers(init?.headers);
   if (token && !['/auth/login', '/auth/register'].includes(path)) headers.set('Authorization', `Bearer ${token}`);
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'omit', cache: 'no-store' });
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
   if (res.status === 401 && token && token === accessToken && !['/auth/login', '/auth/register'].includes(path)) {
     window.dispatchEvent(new Event('diq-session-expired'));
   }

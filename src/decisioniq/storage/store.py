@@ -116,7 +116,14 @@ class WorkspaceStore:
         url = url or f"sqlite:///{self.db_path}"
         if url.startswith(("postgres://", "postgresql://")):
             url = "postgresql+psycopg://" + url.split("://", 1)[1]
-        self.engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {}, pool_pre_ping=True)
+        args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+        if url.startswith("postgresql") and os.getenv("DECISIONIQ_ENV", "").lower() == "production":
+            from sqlalchemy.engine import make_url
+            mode = make_url(url).query.get("sslmode", "require")
+            if mode not in {"require", "verify-ca", "verify-full"}:
+                raise RuntimeError("Production PostgreSQL requires TLS.")
+            args["sslmode"] = mode
+        self.engine = create_engine(url, connect_args=args, pool_pre_ping=True, hide_parameters=True)
         Base.metadata.create_all(self.engine)
         # Additive migration for existing SQLite and PostgreSQL installations.
         with self.engine.begin() as conn:

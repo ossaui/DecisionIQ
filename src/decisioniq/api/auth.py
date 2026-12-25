@@ -10,7 +10,7 @@ import uuid
 from contextvars import ContextVar
 
 import jwt
-from argon2 import PasswordHasher
+from argon2 import PasswordHasher, Type
 from argon2.exceptions import VerificationError
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -45,9 +45,9 @@ class AuthService:
             if os.getenv("DECISIONIQ_ENV", "").lower() == "production":
                 raise RuntimeError("JWT_SECRET_KEY must be configured in production.")
             self.secret = secrets.token_urlsafe(48)
-        if len(self.secret) < 32:
+        if len(self.secret.strip().encode()) < 32:
             raise RuntimeError("JWT_SECRET_KEY must contain at least 32 characters.")
-        self.hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
+        self.hasher = PasswordHasher(type=Type.ID, time_cost=2, memory_cost=19456, parallelism=1)
         self.dummy_hash = self.hasher.hash(secrets.token_urlsafe(32))
         self._attempts: dict[str, tuple[float, int]] = {}
         self._lock = threading.Lock()
@@ -120,7 +120,10 @@ class AuthService:
         try:
             claims = jwt.decode(token, self.secret, algorithms=["HS256"], audience="decisioniq-api",
                                 issuer="decisioniq", options={"require": ["sub", "jti", "iat", "exp"]})
-        except jwt.InvalidTokenError:
+            if not all(isinstance(claims[k], str) and re.fullmatch(r"[0-9a-f]{32}", claims[k])
+                       for k in ("jti", "sub")):
+                raise invalid
+        except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError):
             raise invalid from None
         with self.store.SessionLocal() as s:
             session = s.get(AuthSessionRecord, claims["jti"])

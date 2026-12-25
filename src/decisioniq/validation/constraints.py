@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from .contracts import DatasetContract
+from .safe_pattern import compile_pattern
 from .schema import SchemaValidator
 
 
@@ -310,10 +311,8 @@ class ConstraintValidator:
 
                 values = series.astype("string")
 
-                matched = values.str.fullmatch(
-                    definition.pattern,
-                    na=False
-                )
+                regex = compile_pattern(definition.pattern)
+                matched = values.map(lambda v: isinstance(v, str) and regex.fullmatch(v) is not None).astype(bool)
 
                 evaluate(
                     column=name,

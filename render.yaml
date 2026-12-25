@@ -13,7 +13,7 @@ services:
       scikit-learn xgboost chardet matplotlib httpx statsmodels
       scipy duckdb pyarrow openpyxl pandera pyyaml psutil &&
       mkdir -p data/raw data/processed data/warehouse logs reports
-    startCommand: uvicorn decisioniq.api.main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn decisioniq.api.main:app --no-access-log --host 0.0.0.0 --port $PORT
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
@@ -27,7 +27,7 @@ services:
       - key: DECISIONIQ_DB_PATH
         value: data/warehouse/decisioniq.db
       - key: DECISIONIQ_CORS_ORIGINS
-        value: https://decisioniq.amplify.app,http://localhost:3000,http://localhost:5175
+        value: https://decisioniq.amplify.app
       # Paste your real key in the Render Dashboard (never commit it here).
       # Works with any OpenAI-compatible provider (OpenAI, Groq, Together, OpenRouter, etc.)
       - key: DECISIONIQ_LLM_API_KEY

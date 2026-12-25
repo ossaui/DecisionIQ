@@ -9,7 +9,8 @@ from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .safe_pattern import compile_pattern
 
 from decisioniq.validation.business_rules import BusinessRuleEngine
 from decisioniq.validation.rule_contracts import BusinessRuleSet
@@ -41,6 +42,13 @@ class RuleException(BaseModel):
     approved_by: str = "analyst"
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     active: bool = True
+
+    @field_validator("predicate_pattern")
+    @classmethod
+    def valid_pattern(cls, value):
+        if value is not None:
+            compile_pattern(value, True)
+        return value
 
 
 class ExceptionAuditEntry(BaseModel):
@@ -106,7 +114,8 @@ class RuleExceptionManager:
                     hit[valid_pos] = True
             elif exc.scope == "predicate" and exc.predicate_column in df.columns and exc.predicate_pattern:
                 col_str = df[exc.predicate_column].fillna("").astype(str)
-                hit = col_str.str.contains(exc.predicate_pattern, case=False, regex=True, na=False).to_numpy(dtype=bool, copy=True)
+                regex = compile_pattern(exc.predicate_pattern, True)
+                hit = col_str.map(lambda v: isinstance(v, str) and regex.search(v) is not None).to_numpy(dtype=bool, copy=True)
             hit = hit & candidate_mask
             if hit.any():
                 covered |= hit

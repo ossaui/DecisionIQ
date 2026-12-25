@@ -11,7 +11,10 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
+from decisioniq.api.guards import LOG, RequestGuard, MAX_ROWS, MAX_UPLOAD, MIB, inspect_file, validate_shape
+from decisioniq.storage.jobs import QueueFull
 
 import numpy as np
 import pandas as pd
@@ -91,9 +94,10 @@ def _json_safe(obj: Any) -> Any:
 
 # --- Request Schemas ---
 class ProjectCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=120)
     industry: str = "generic"
-    description: str = ""
+    description: str = Field("", max_length=2000)
 
 
 class SemanticOverrideRequest(BaseModel):
@@ -142,38 +146,38 @@ class MLTrainRequest(BaseModel):
 
 
 class UnsupervisedRequest(BaseModel):
-    n_clusters: int = 4
+    n_clusters: int = Field(4, ge=2, le=32)
     excluded_columns: list[str] = Field(default_factory=list)
 
 
 class ForecastRequest(BaseModel):
     date_column: str
     value_column: str | None = None
-    freq: str = "D"
-    horizon: int = 14
+    freq: Literal["D", "W", "ME", "M", "MS", "W-MON", "W-SUN"] = "D"
+    horizon: int = Field(14, ge=1, le=60)
 
 
 class ScenarioRequest(BaseModel):
     scenario_type: str | None = None
-    demand_change_pct: float = 0.0
-    price_change_pct: float = 0.0
-    cost_change_pct: float = 0.0
-    return_reduction_pct: float = 0.0
-    budget_limit: float = 100_000.0
-    unit_cost_ratio: float = 0.65
-    risk_tolerance: float = 0.1
+    demand_change_pct: float = Field(0.0, ge=-100, le=1000, allow_inf_nan=False)
+    price_change_pct: float = Field(0.0, ge=-100, le=1000, allow_inf_nan=False)
+    cost_change_pct: float = Field(0.0, ge=-100, le=1000, allow_inf_nan=False)
+    return_reduction_pct: float = Field(0.0, ge=0, le=100, allow_inf_nan=False)
+    budget_limit: float = Field(100_000.0, ge=0, le=1000000000000000.0, allow_inf_nan=False)
+    unit_cost_ratio: float = Field(0.65, ge=0, le=10, allow_inf_nan=False)
+    risk_tolerance: float = Field(0.1, ge=0, le=1, allow_inf_nan=False)
 
 
 class OptimizeRequest(BaseModel):
     group_col: str | None = None
     value_col: str | None = None
-    total_budget: float = 100_000.0
-    max_share_per_segment: float = 0.45
-    min_share_per_segment: float = 0.05
+    total_budget: float = Field(100_000.0, ge=0, le=1000000000000000.0, allow_inf_nan=False)
+    max_share_per_segment: float = Field(0.45, ge=0, le=1, allow_inf_nan=False)
+    min_share_per_segment: float = Field(0.05, ge=0, le=1, allow_inf_nan=False)
 
 
 class AIQueryRequest(BaseModel):
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=4096, pattern=r"\S")
 
 
 class SavedViewRequest(BaseModel):
@@ -193,24 +197,32 @@ def create_app(
     processed_dir: str | Path | None = None,
     jwt_secret: str | None = None,
 ) -> FastAPI:
+    production = os.getenv("DECISIONIQ_ENV", "").lower() == "production"
     app = FastAPI(
+        openapi_url=None if production else "/openapi.json",
         title="DecisionIQ Universal Data Intelligence API",
         version="2.0.0",
         description="Universal Data Intelligence & Decision Engineering Platform — From Untrusted Data to Trusted Decisions.",
     )
 
     cors_origins = os.getenv("DECISIONIQ_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000").split(",")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[o.strip() for o in cors_origins if o.strip() and o.strip() != "*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
+    origins = []
+    for value in cors_origins:
+        origin = value.strip().rstrip("/")
+        parsed = urlsplit(origin)
+        if (parsed.scheme in ({"https"} if production else {"http", "https"}) and parsed.hostname
+                and not parsed.username and not parsed.password and not parsed.path
+                and not parsed.query and not parsed.fragment and "*" not in origin):
+            origins.append(origin)
     store = WorkspaceStore(db_path=db_path, processed_dir=processed_dir)
     auth = AuthService(store, jwt_secret)
-    jobs = JobManager(max_workers=3)
+    jobs = JobManager(max_workers=1)
+    app.add_middleware(RequestGuard, auth=auth)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=origins, allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept"],
+    )
     demo_lock = threading.Lock()
     demo_analysis_jobs: dict[str, str] = {}
 
@@ -285,13 +297,9 @@ def create_app(
 
     app.router.dependencies.append(Depends(authorize))
 
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next):
-        response = await call_next(request)
-        if request.url.path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store"
-            response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
+    @app.exception_handler(QueueFull)
+    async def queue_full(request: Request, exc: QueueFull):
+        return JSONResponse({"detail": "Analysis queue full. Retry shortly."}, 429, headers={"Retry-After": "10"})
 
     @app.exception_handler(RequestValidationError)
     async def safe_validation_errors(request: Request, exc: RequestValidationError):
@@ -327,7 +335,7 @@ def create_app(
         try:
             df = store.load_dataframe(dataset_id, version_id=version_id)
         except FileNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail="Dataset or version unavailable.") from exc
         return ds, df
 
     def _get_config(industry: str, df: pd.DataFrame | None = None) -> dict[str, Any]:
@@ -527,7 +535,7 @@ def create_app(
         return {"deleted": True, "dataset_id": dataset_id}
 
     @app.post("/api/v1/datasets/upload", status_code=201)
-    async def upload_dataset(
+    def upload_dataset(
         file: UploadFile = File(...),
         project_id: str = Form("proj_default"),
         industry: str = Form("generic"),
@@ -538,6 +546,8 @@ def create_app(
         project_id = store.owned_project(uid, project_id)
         if not project_id:
             raise HTTPException(404, "Workspace not found.")
+        if not file.filename or "/" in file.filename or "\\" in file.filename or any(ord(c) < 32 for c in file.filename) or len(file.filename) > 240:
+            raise HTTPException(400, "Use a plain filename without paths.")
         raw_name = Path((file.filename or "upload.csv").replace("\\", "/")).name
         safe_name = re.sub(r"[^a-zA-Z0-9._\- ]+", "_", raw_name)[:240]
         ext = Path(safe_name).suffix.lower()
@@ -550,13 +560,13 @@ def create_app(
                 "This dataset is already in your workspace. Remove the existing copy to upload it again.",
                 "dataset_id": existing})
 
-        max_bytes = int(loader.settings.get("max_file_size_mb", 250)) * 1024 * 1024
+        max_bytes = min(MAX_UPLOAD, int(loader.settings.get("max_file_size_mb", 250)) * MIB)
         with tempfile.TemporaryDirectory(prefix="diq-upload-") as directory:
             temp_path = Path(directory) / safe_name
             digest = hashlib.sha256()
             size = 0
             with temp_path.open("wb") as out_f:
-                while chunk := await file.read(1024 * 1024):
+                while chunk := file.file.read(1024 * 1024):
                     size += len(chunk)
                     if size > max_bytes:
                         raise HTTPException(413, "Uploaded file exceeds configured size limit.")
@@ -567,7 +577,13 @@ def create_app(
             if existing:
                 raise duplicate(existing)
             try:
-                df, meta = loader.load_universal(temp_path, sheet_name=sheet_name, preserve_raw=False)
+                inspect_file(temp_path)
+                df, meta = loader.load_universal(temp_path, sheet_name=sheet_name, preserve_raw=False, max_rows=MAX_ROWS + 1)
+                validate_shape(*df.shape)
+                if df.memory_usage(deep=True).sum() > 96 * MIB:
+                    raise HTTPException(413, "Dataset exceeds memory budget.")
+            except HTTPException:
+                raise
             except Exception as exc:
                 raise HTTPException(400, "Could not read this dataset. Check its format and contents.") from exc
             try:
@@ -830,7 +846,7 @@ def create_app(
         try:
             contract = DatasetContract.model_validate(req.contract)
         except Exception as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail="Invalid contract definition.") from exc
         store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="contract", payload=contract.model_dump())
         return {"status": "saved", "contract": contract.model_dump()}
 
@@ -840,7 +856,7 @@ def create_app(
         try:
             rs = BusinessRuleSet.model_validate(req.rule_set)
         except Exception as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail="Invalid rule set.") from exc
         store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="rule_set", payload=rs.model_dump(by_alias=True))
         return {"status": "saved", "rule_set": rs.model_dump()}
 
@@ -867,7 +883,10 @@ def create_app(
     @app.post("/api/v1/datasets/{dataset_id}/validation/exceptions", status_code=201)
     def add_rule_exception(dataset_id: str, req: RuleExceptionRequest) -> dict[str, Any]:
         ds, _ = _get_dataset_and_df(dataset_id)
-        exc_obj = RuleException.model_validate(req.model_dump())
+        try:
+            exc_obj = RuleException.model_validate({**req.model_dump(), "approved_by": require_user()})
+        except ValueError:
+            raise HTTPException(422, "Invalid rule exception or pattern.") from None
         store.save_artifact(
             dataset_id=dataset_id,
             version_id=ds["active_version_id"],
@@ -915,7 +934,7 @@ def create_app(
         try:
             ver = store.rollback_version(dataset_id, version_id)
         except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail="Version not found.") from exc
         _run_full_pipeline_sync(dataset_id, version_id)
         return {"status": "rolled_back", "active_version": ver}
 
@@ -969,7 +988,7 @@ def create_app(
         return _json_safe(res)
 
     @app.get("/api/v1/datasets/{dataset_id}/temporal")
-    def get_temporal(dataset_id: str, date_column: str | None = None, value_column: str | None = None, freq: str = "D") -> dict[str, Any]:
+    def get_temporal(dataset_id: str, date_column: str | None = None, value_column: str | None = None, freq: Literal["D", "W", "ME", "M", "MS", "W-MON", "W-SUN"] = "D") -> dict[str, Any]:
         ds, df = _get_dataset_and_df(dataset_id)
         if not (date_column or value_column) and freq == "D":
             art = store.get_latest_artifact(dataset_id, "temporal", version_id=ds["active_version_id"])
@@ -1014,7 +1033,9 @@ def create_app(
         store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="ml", name=req.target_column, payload=clean_res)
         if artifacts:
             if not read_only_demo.get():
-                ml_artifacts_cache[dataset_id] = {"result": {**clean_res, "_artifacts": artifacts}}
+                if len(ml_artifacts_cache) >= 4:
+                    ml_artifacts_cache.pop(next(iter(ml_artifacts_cache), None), None)
+                ml_artifacts_cache[dataset_id] = {"owner": require_user(), "version": ds["active_version_id"], "result": {**clean_res, "_artifacts": artifacts}}
             explain_res = ExplainabilityEngine().explain({**clean_res, "_artifacts": artifacts}, sensitive_column=req.sensitive_column)
             store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="explainability", payload=_json_safe(explain_res))
         return clean_res
@@ -1035,7 +1056,7 @@ def create_app(
     def get_explainability(dataset_id: str, row_index: int = 0, sensitive_column: str | None = None) -> dict[str, Any]:
         ds, _ = _get_dataset_and_df(dataset_id)
         cached = ml_artifacts_cache.get(dataset_id)
-        if cached and (row_index != 0 or sensitive_column):
+        if cached and cached["owner"] == current_user.get() and cached["version"] == ds["active_version_id"] and (row_index != 0 or sensitive_column):
             res = ExplainabilityEngine().explain(cached["result"], row_index=row_index, sensitive_column=sensitive_column)
             clean = _json_safe(res)
             store.save_artifact(dataset_id=dataset_id, version_id=ds["active_version_id"], kind="explainability", payload=clean)
@@ -1075,6 +1096,8 @@ def create_app(
 
     @app.post("/api/v1/datasets/{dataset_id}/decision/optimize")
     def optimize_decision(dataset_id: str, req: OptimizeRequest) -> dict[str, Any]:
+        if req.min_share_per_segment > req.max_share_per_segment:
+            raise HTTPException(422, "Minimum share must not exceed maximum share.")
         ds, df = _get_dataset_and_df(dataset_id)
         res = DecisionStudioEngine().optimize_allocation(
             df,
@@ -1110,6 +1133,8 @@ def create_app(
         ds, df = _get_dataset_and_df(dataset_id)
         ctx = _collect_context(dataset_id, ds["active_version_id"])
         res = AIAnalystEngine().answer(req.question, df=df, context=ctx)
+        if res.get("mode") in {"security_guard", "sql_error"}:
+            LOG.warning("analyst_request_rejected mode=%s", res["mode"])
         return _json_safe(res)
 
     @app.post("/api/v1/datasets/{dataset_id}/reports/export")
